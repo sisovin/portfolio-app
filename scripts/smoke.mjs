@@ -18,7 +18,7 @@ try{
    .run('Smoke Test',userEmail,userHash,new Date().toISOString());
  await req('/health');await req('/admin/dashboard',{expected:401});
  const a=await req('/auth/login/admin',{method:'POST',body:{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD},expected:201});admin=a.cookie;assert.ok(admin);assert.equal(a.data.user.role,'admin');
- const adminHash=db.prepare("SELECT password FROM users WHERE email=? COLLATE NOCASE").get(process.env.ADMIN_EMAIL);assert.match(adminHash.password,/^\\$argon2id\\$/);
+ const adminHash=db.prepare("SELECT password FROM users WHERE email=? COLLATE NOCASE").get(process.env.ADMIN_EMAIL);assert.ok(adminHash.password.startsWith('$argon2id$'));
  const u=await req('/auth/login/user',{method:'POST',body:{email:userEmail,password:userPassword},expected:201});user=u.cookie;assert.ok(user);assert.equal(u.data.user.role,'user');
  const pending=await req('/auth/register',{method:'POST',body:{name:'Pending Smoke',email:`pending-${suffix}@example.invalid`,password:'Unique-Pending-Smoke-Password-123'},expected:201});
  assert.equal(pending.data.verificationRequired,true);assert.equal(pending.data.delivery,'not_configured');assert.equal(pending.cookie,'');
