@@ -17,6 +17,7 @@ export async function resetAdminPassword(db: DatabaseSync, email: string, passwo
     if (!changed.changes) throw new Error('Administrator account changed during recovery. No session was issued.');
     db.prepare('DELETE FROM sessions WHERE user_id=?').run(admin.id);
     db.prepare('DELETE FROM auth_tokens WHERE user_id=?').run(admin.id);
+    db.prepare('DELETE FROM oauth_states WHERE user_id=?').run(admin.id);
     db.prepare('INSERT INTO auth_events(actor_user_id,subject_user_id,event,ip_hash,user_agent,metadata,created_at) VALUES(NULL,?, ?,NULL,?,?,?)')
       .run(admin.id, 'admin.password_reset.local_cli', 'local-cli', JSON.stringify({ source: 'local-cli', hash: 'argon2id' }), Date.now());
     db.exec('COMMIT');
