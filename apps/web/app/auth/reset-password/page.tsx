@@ -1,0 +1,1 @@
+import {Suspense} from 'react';import {ResetPassword} from '@/components/auth-actions';export const metadata={title:'Reset password',robots:{index:false,follow:false}};export default function Page(){return <Suspense fallback={<div className="shell section">Loading password reset…</div>}><ResetPassword/></Suspense>}
