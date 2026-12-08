@@ -5,7 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { Module, Controller, Get, Post, Put, Delete, Param, Body, Req, Res, HttpException, Injectable, OnModuleDestroy } from '@nestjs/common';
 import type { Request, Response, NextFunction } from 'express';
 import { openStore, formatItem } from './store';
-import { hashPassword, verifyPassword, newToken, tokenHash, validEmail, validPassword, isType, safeUrl, slugify, canAccess, validLoginPassword, secureCookieFor } from './security';
+import { hashPassword, hashPasswordAsync, verifyPasswordAsync, needsPasswordRehash, newToken, tokenHash, validEmail, validPassword, isType, safeUrl, slugify, canAccess, validLoginPassword, secureCookieFor } from './security';
 import { profileSeed } from './seed';
 import { transaction,getHome,validateHome,parseImage,mediaList,mediaInUse,imageAllowed,MEDIA_PATH,mediaIsPublic,pruneFeatured } from './cms';
 import { normalizeImage } from './image-security';
@@ -23,6 +23,13 @@ function password(v:unknown){if(!validPassword(v))return fail(400,'Password must
 function loginPassword(v:unknown){if(!validLoginPassword(v))return fail(400,'Invalid password.');return v;}
 function cookie(req:Request){return req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';}
 const cookieOptions={httpOnly:true,sameSite:'lax' as const,secure,path:'/'};
+function recordAuthEvent(db:any,req:Request,event:string,subjectId?:number,actorId?:number,metadata:Record<string,unknown>={}){
+ const crypto=require('node:crypto');
+ const salt=process.env.AUTH_AUDIT_SALT||process.env.ADMIN_PASSWORD||'portfolio-auth-audit';
+ const ipHash=crypto.createHash('sha256').update(salt+':'+(req.ip||'')).digest('hex');
+ db.prepare('INSERT INTO auth_events(actor_user_id,subject_user_id,event,ip_hash,user_agent,metadata,created_at) VALUES(?,?,?,?,?,?,?)')
+  .run(actorId??null,subjectId??null,event,ipHash,String(req.headers['user-agent']||'').slice(0,300),JSON.stringify(metadata),Date.now());
+}
 type User={id:number;name:string;email:string;role:'admin'|'user'};
 @Injectable()
 export class Service implements OnModuleDestroy {
@@ -48,11 +55,32 @@ export class Service implements OnModuleDestroy {
 @Controller()
 export class Api {
  constructor(private readonly s:Service){}
- @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:'0.3.0'};}
+ @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:'0.3.1'};}
  @Get('public/portfolio') portfolio(){return {profile:this.s.profile(),items:this.s.items(),home:getHome(this.s.db)};}
  @Get('public/items/:type/:slug') detail(@Param('type') type:string,@Param('slug') slug:string){if(!isType(type))return fail(404,'Not found');const row=this.s.db.prepare('SELECT * FROM items WHERE type=? AND slug=? AND published=1').get(type,slug);if(!row)return fail(404,'Not found');return formatItem(row);}
  @Post('public/contact') contact(@Body() raw:unknown){const b=obj(raw);this.s.db.prepare('INSERT INTO messages(name,email,subject,message) VALUES(?,?,?,?)').run(str(b.name,120,2),email(b.email),str(b.subject,200,2),str(b.message,4000,10));return {ok:true};}
-  @Post('auth/login/:role') login(@Param('role') role:string,@Body() raw:unknown,@Req() req:Request,@Res({passthrough:true}) res:Response){if(role!=='admin'&&role!=='user')return fail(404,'Not found');const b=obj(raw),e=email(b.email),p=loginPassword(b.password);const u=this.s.db.prepare('SELECT * FROM users WHERE email=?').get(e) as unknown as (User&{password:string})|undefined;if(!u||u.role!==role||!verifyPassword(p,u.password))return fail(401,'Invalid credentials or incorrect login portal.');return this.s.login(req,res,u);}
+  @Post('auth/login/:role') async login(@Param('role') role:string,@Body() raw:unknown,@Req() req:Request,@Res({passthrough:true}) res:Response){
+  if(role!=='admin'&&role!=='user')return fail(404,'Not found');
+  const b=obj(raw),e=email(b.email),p=loginPassword(b.password),now=Date.now();
+  const u=this.s.db.prepare('SELECT id,name,email,role,password,account_status,failed_login_count,locked_until FROM users WHERE email=?').get(e) as unknown as (User&{password:string;account_status:string;failed_login_count:number;locked_until:number|null})|undefined;
+  const reject=()=>fail(401,'Invalid credentials or incorrect login portal.');
+  if(!u||u.role!==role||u.account_status!=='active'||(u.locked_until!==null&&u.locked_until>now))return reject();
+  if(!await verifyPasswordAsync(p,u.password)){
+    this.s.db.prepare('UPDATE users SET failed_login_count=failed_login_count+1,locked_until=CASE WHEN failed_login_count+1>=8 THEN ? ELSE locked_until END WHERE id=?')
+      .run(now+15*60*1000,u.id);
+    recordAuthEvent(this.s.db,req,'password.login_failed',u.id);
+    return reject();
+  }
+  if(needsPasswordRehash(u.password)){
+    const upgraded=await hashPasswordAsync(p);
+    const changed=this.s.db.prepare('UPDATE users SET password=? WHERE id=? AND password=?').run(upgraded,u.id,u.password);
+    if(!changed.changes)return reject();
+    recordAuthEvent(this.s.db,req,'password.hash_upgraded',u.id,u.id,{from:'scrypt_or_old_argon2id',to:'argon2id'});
+  }
+  this.s.db.prepare('UPDATE users SET failed_login_count=0,locked_until=NULL,last_login_at=? WHERE id=?').run(new Date(now).toISOString(),u.id);
+  recordAuthEvent(this.s.db,req,'password.login',u.id,u.id);
+  return this.s.login(req,res,u);
+}
  @Get('auth/me') me(@Req() req:Request){return {user:this.s.session(req)||null};}
  @Post('auth/logout') logout(@Req() req:Request,@Res({passthrough:true}) res:Response){const t=cookie(req);if(t)this.s.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(tokenHash(t));res.clearCookie(cookieName,cookieOptions);return {ok:true};}
  @Get('admin/dashboard') dashboard(@Req() req:Request){this.s.require(req,'admin');const count=(sql:string)=>Number(this.s.db.prepare(sql).get()?.n);return {items:count('SELECT COUNT(*) n FROM items'),published:count('SELECT COUNT(*) n FROM items WHERE published=1'),users:count("SELECT COUNT(*) n FROM users WHERE role='user'"),messages:count("SELECT COUNT(*) n FROM messages WHERE status='new'")};}
@@ -79,7 +107,20 @@ export class Api {
  @Post('me/bookmarks/:id') bookmark(@Req() req:Request,@Param('id') id:string){const u=this.s.require(req,'user'),i=num(id);if(!this.s.db.prepare("SELECT id FROM items WHERE id=? AND published=1 AND type IN ('projects','blog')").get(i))return fail(404,'Content not found.');this.s.db.prepare('INSERT OR IGNORE INTO bookmarks VALUES(?,?)').run(u.id,i);return {ok:true};}
  @Delete('me/bookmarks/:id') unbookmark(@Req() req:Request,@Param('id') id:string){const u=this.s.require(req,'user');this.s.db.prepare('DELETE FROM bookmarks WHERE user_id=? AND item_id=?').run(u.id,num(id));return {ok:true};}
  @Put('me/profile') updateMe(@Req() req:Request,@Body() raw:unknown){const u=this.s.require(req,'user'),name=str(obj(raw).name,120,2);this.s.db.prepare('UPDATE users SET name=? WHERE id=?').run(name,u.id);return {user:{...u,name}};}
- @Put('me/password') updatePassword(@Req() req:Request,@Body() raw:unknown,@Res({passthrough:true}) res:Response){const u=this.s.require(req),b=obj(raw),current=loginPassword(b.currentPassword),next=password(b.newPassword);const old=this.s.db.prepare('SELECT password FROM users WHERE id=?').get(u.id);if(!old||!verifyPassword(current,String(old.password)))return fail(400,'Current password is incorrect.');this.s.db.exec('BEGIN');try{this.s.db.prepare('UPDATE users SET password=? WHERE id=?').run(hashPassword(next),u.id);this.s.db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);this.s.db.prepare('INSERT INTO auth_events(actor_user_id,subject_user_id,event,ip_hash,user_agent,metadata,created_at) VALUES(?,?,?,?,?,?,?)').run(u.id,u.id,'password.changed',require('node:crypto').createHash('sha256').update((process.env.AUTH_AUDIT_SALT||process.env.ADMIN_PASSWORD||'portfolio-auth-audit')+':'+(req.ip||'')).digest('hex'),String(req.headers['user-agent']||'').slice(0,300),'{}',Date.now());this.s.db.exec('COMMIT');}catch(e){this.s.db.exec('ROLLBACK');throw e;}res.clearCookie(cookieName,cookieOptions);return {ok:true};}
+ @Put('me/password') async updatePassword(@Req() req:Request,@Body() raw:unknown,@Res({passthrough:true}) res:Response){
+  const u=this.s.require(req),b=obj(raw),current=loginPassword(b.currentPassword),next=password(b.newPassword);
+  const old=this.s.db.prepare('SELECT password FROM users WHERE id=?').get(u.id) as {password:string}|undefined;
+  if(!old||!await verifyPasswordAsync(current,String(old.password)))return fail(400,'Current password is incorrect.');
+  const nextHash=await hashPasswordAsync(next);
+  this.s.db.exec('BEGIN IMMEDIATE');
+  try{
+    this.s.db.prepare('UPDATE users SET password=?,password_changed_at=? WHERE id=?').run(nextHash,new Date().toISOString(),u.id);
+    this.s.db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
+    recordAuthEvent(this.s.db,req,'password.changed',u.id,u.id);
+    this.s.db.exec('COMMIT');
+  }catch(e){this.s.db.exec('ROLLBACK');throw e;}
+  res.clearCookie(cookieName,cookieOptions);return {ok:true};
+}
 }
 @Module({controllers:[Api,AuthController],providers:[Service,{provide:'PORTFOLIO_SERVICE',useExisting:Service}]}) class AppModule{}
 async function bootstrap(){const app=await NestFactory.create<NestExpressApplication>(AppModule,{bodyParser:false});app.setGlobalPrefix('api');app.enableShutdownHooks();
