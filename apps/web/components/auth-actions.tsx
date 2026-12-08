@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import {useState,type FormEvent} from 'react';
+import {useState,useEffect,type FormEvent} from 'react';
 import {useSearchParams} from 'next/navigation';
 import {api} from '@/lib/api';
 
@@ -10,7 +10,7 @@ function Shell({title,children}:{title:string;children:React.ReactNode}) {
 export function VerifyEmail() {
   const params=useSearchParams(), token=params.get('token')||'';
   const [message,setMessage]=useState('Verifying your email address…'),[error,setError]=useState(false);
-  useState(()=>{if(token){api('/auth/verify-email/confirm',{method:'POST',body:JSON.stringify({token})}).then(()=>setMessage('Your email is verified. You can now sign in.')).catch(e=>{setError(true);setMessage((e as Error).message)})}else{setError(true);setMessage('Verification token is missing.')}})
+  useEffect(()=>{if(token){api('/auth/verify-email/confirm',{method:'POST',body:JSON.stringify({token})}).then(()=>setMessage('Your email is verified. You can now sign in.')).catch(e=>{setError(true);setMessage((e as Error).message)})}else{setError(true);setMessage('Verification token is missing.')}},[token])
   return <Shell title="Email verification"><p role={error?'alert':'status'} className={error?'error':'muted'}>{message}</p></Shell>;
 }
 export function ForgotPassword() {
