@@ -66,18 +66,17 @@ export class Api {
   const reject=()=>fail(401,'Invalid credentials or incorrect login portal.');
   if(!u||u.role!==role||u.account_status!=='active'||(u.locked_until!==null&&u.locked_until>now))return reject();
   if(!await verifyPasswordAsync(p,u.password)){
-    this.s.db.prepare('UPDATE users SET failed_login_count=failed_login_count+1,locked_until=CASE WHEN failed_login_count+1>=8 THEN ? ELSE locked_until END WHERE id=?')
-      .run(now+15*60*1000,u.id);
+    this.s.db.prepare("UPDATE users SET failed_login_count=failed_login_count+1,locked_until=CASE WHEN failed_login_count+1>=8 THEN ? ELSE locked_until END WHERE id=? AND password=? AND account_status='active' AND (locked_until IS NULL OR locked_until<=?)")
+      .run(now+15*60*1000,u.id,u.password,now);
     recordAuthEvent(this.s.db,req,'password.login_failed',u.id);
     return reject();
   }
-  if(needsPasswordRehash(u.password)){
-    const upgraded=await hashPasswordAsync(p);
-    const changed=this.s.db.prepare('UPDATE users SET password=? WHERE id=? AND password=?').run(upgraded,u.id,u.password);
-    if(!changed.changes)return reject();
-    recordAuthEvent(this.s.db,req,'password.hash_upgraded',u.id,u.id,{from:'scrypt_or_old_argon2id',to:'argon2id'});
-  }
-  this.s.db.prepare('UPDATE users SET failed_login_count=0,locked_until=NULL,last_login_at=? WHERE id=?').run(new Date(now).toISOString(),u.id);
+  const upgrade=needsPasswordRehash(u.password);
+  const upgraded=upgrade?await hashPasswordAsync(p):u.password;
+  const changed=this.s.db.prepare("UPDATE users SET password=?,failed_login_count=0,locked_until=NULL,last_login_at=? WHERE id=? AND password=? AND account_status='active' AND (locked_until IS NULL OR locked_until<=?)")
+    .run(upgraded,new Date(now).toISOString(),u.id,u.password,now);
+  if(!changed.changes)return reject();
+  if(upgrade)recordAuthEvent(this.s.db,req,'password.hash_upgraded',u.id,u.id,{from:'scrypt_or_old_argon2id',to:'argon2id'});
   recordAuthEvent(this.s.db,req,'password.login',u.id,u.id);
   return this.s.login(req,res,u);
 }
