@@ -295,7 +295,7 @@ export class AuthController {
     if (id === admin.id) return fail(400, 'You cannot change your own account status.');
     const target = this.db().prepare('SELECT id,role FROM users WHERE id=?').get(id) as {id:number;role:string}|undefined;
     if (!target || target.role !== 'user') return fail(404, 'User account not found.');
-    this.db().prepare('UPDATE users SET account_status=? WHERE id=?').run(status, id);
+    this.db().prepare('UPDATE users SET account_status=? WHERE id=?').run(String(status), id);
     if (status !== 'active') this.db().prepare('DELETE FROM sessions WHERE user_id=?').run(id);
     this.audit(req, 'account.status_changed', id, admin.id, { status });
     return { ok: true };
