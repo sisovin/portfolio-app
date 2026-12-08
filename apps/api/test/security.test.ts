@@ -6,7 +6,7 @@ import {
   needsPasswordRehash, isArgon2idHash, newToken, tokenHash, validEmail, validPassword,
   safeUrl, slugify, canAccess, isType, validLoginPassword, secureCookieFor
 } from '../src/security.ts';
-import { Algorithm, parseOptions, Version } from '@node-rs/argon2';
+import { Algorithm, parseOptions, Version, hash as argon2Hash } from '@node-rs/argon2';
 
 function legacyScrypt(password: string) {
   const salt = randomBytes(16).toString('hex');
@@ -48,6 +48,19 @@ test('legacy scrypt hashes verify and are marked for automatic Argon2id migratio
   assert.ok(isArgon2idHash(upgraded));
   assert.ok(await verifyPasswordAsync(password, upgraded));
   assert.equal(needsPasswordRehash(upgraded), false);
+});
+
+test('rehash policy preserves stronger Argon2id parameters and upgrades weaker ones', async () => {
+  const stronger = await argon2Hash('strong-policy-password', {
+    algorithm: Algorithm.Argon2id, version: Version.V0x13,
+    memoryCost: 32768, timeCost: 3, parallelism: 1, outputLen: 32
+  });
+  const weaker = await argon2Hash('weak-policy-password', {
+    algorithm: Algorithm.Argon2id, version: Version.V0x13,
+    memoryCost: 8192, timeCost: 1, parallelism: 1, outputLen: 16
+  });
+  assert.equal(needsPasswordRehash(stronger), false);
+  assert.equal(needsPasswordRehash(weaker), true);
 });
 
 test('malformed hashes and unsupported Argon2 variants fail closed', async () => {
