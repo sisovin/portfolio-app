@@ -1,7 +1,7 @@
-import { Controller, Get, Post, Req, Res, Body, Param, HttpException } from '@nestjs/common';
+import { Controller, Get, Post, Req, Res, Body, Param, HttpException, Inject } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
-import { Service } from './main';
+import type { Service } from './main';
 import {
   buildOAuthAuthorizationUrl, createOpaqueToken, createPkceVerifier, escapeHtml,
   exchangeOAuthCode, fetchOAuthIdentity, hashOpaqueToken, migrateAuth,
@@ -17,7 +17,7 @@ const providerValid = (v: string): v is OAuthProvider => v === 'google' || v ===
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly service: Service) {
+  constructor(@Inject('PORTFOLIO_SERVICE') private readonly service: Service) {
     migrateAuth(this.service.db);
   }
   private db(): DatabaseSync { return this.service.db; }
