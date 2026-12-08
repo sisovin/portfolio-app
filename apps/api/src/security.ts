@@ -60,10 +60,10 @@ export function needsPasswordRehash(stored: string) {
     const parsed = parseOptions(stored);
     return parsed.algorithm !== ARGON2_POLICY.algorithm ||
       parsed.version !== ARGON2_POLICY.version ||
-      parsed.memoryCost !== ARGON2_POLICY.memoryCost ||
-      parsed.timeCost !== ARGON2_POLICY.timeCost ||
-      parsed.parallelism !== ARGON2_POLICY.parallelism ||
-      parsed.outputLen !== ARGON2_POLICY.outputLen ||
+      parsed.memoryCost < ARGON2_POLICY.memoryCost ||
+      parsed.timeCost < ARGON2_POLICY.timeCost ||
+      parsed.parallelism < ARGON2_POLICY.parallelism ||
+      parsed.outputLen < ARGON2_POLICY.outputLen ||
       parsed.saltLen < 16;
   } catch { return true; }
 }
