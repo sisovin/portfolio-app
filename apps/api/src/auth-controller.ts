@@ -48,8 +48,10 @@ export class AuthController {
   private current(req: Request) {
     const token = cookieValue(req);
     if (!/^[a-f0-9]{64}$/.test(token)) return null;
-    return this.db().prepare("SELECT u.id,u.name,u.email,u.role,u.account_status,s.public_id FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires>? AND s.revoked_at IS NULL AND u.account_status='active'")
+    const user = this.db().prepare("SELECT u.id,u.name,u.email,u.role,u.account_status,s.public_id FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires>? AND s.revoked_at IS NULL AND u.account_status='active'")
       .get(tokenHash(token), this.now()) as { id:number; name:string; email:string; role:'admin'|'user'; account_status:string; public_id:string } | undefined || null;
+    if (user) this.db().prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=?').run(this.now(), tokenHash(token));
+    return user;
   }
   private async deliver(to: string, subject: string, url: string, purpose: 'verify_email'|'password_reset') {
     const safeUrl = escapeHtml(url), title = purpose === 'verify_email' ? 'Verify your email address' : 'Reset your password';
@@ -86,6 +88,20 @@ export class AuthController {
       this.audit(req, 'account.registration_email_failed', id, id);
       return { ok: true, verificationRequired: true, delivery: 'failed', message: 'Your account was created, but verification email delivery failed. Contact the administrator.' };
     }
+  }
+
+  @Post('verify-email/resend')
+  async resendVerification(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!validEmail(email)) return fail(400, 'Enter a valid email address.');
+    const user = this.db().prepare("SELECT id,email FROM users WHERE email=? COLLATE NOCASE AND account_status='pending_verification'").get(email) as {id:number;email:string}|undefined;
+    if (user) {
+      const token = this.createToken(user.id, 'verify_email');
+      const url = this.origin() + '/auth/verify-email?token=' + encodeURIComponent(token);
+      try { await this.deliver(user.email, 'Verify your portfolio account', url, 'verify_email'); this.audit(req, 'email_verification.resent', user.id); }
+      catch { this.audit(req, 'email_verification.resend_failed', user.id); return fail(503, 'Verification email could not be delivered.'); }
+    }
+    return { ok: true, message: 'If the account is pending verification, a new link has been sent.' };
   }
 
   @Post('verify-email/request')
