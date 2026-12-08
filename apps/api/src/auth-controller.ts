@@ -7,7 +7,7 @@ import {
   exchangeOAuthCode, fetchOAuthIdentity, hashOpaqueToken, migrateAuth,
   oauthRedirectUri, pkceChallenge, sendAuthEmail, type OAuthProvider
 } from './auth';
-import { hashPassword, newToken, tokenHash, validEmail, validPassword, secureCookieFor } from './security';
+import { hashPasswordAsync, newToken, tokenHash, validEmail, validPassword, secureCookieFor } from './security';
 
 const COOKIE = 'portfolio_session';
 const TTL = 7 * 24 * 60 * 60 * 1000;
@@ -77,7 +77,7 @@ export class AuthController {
     if (this.db().prepare('SELECT id FROM users WHERE email=? COLLATE NOCASE').get(email))
       return fail(409, 'An account already exists with this email.');
     const id = Number(this.db().prepare("INSERT INTO users(name,email,password,role,account_status) VALUES(?,?,?,'user','pending_verification')")
-      .run(name, email, hashPassword(password)).lastInsertRowid);
+      .run(name, email, await hashPasswordAsync(password)).lastInsertRowid);
     const token = this.createToken(id, 'verify_email');
     const url = this.origin() + '/auth/verify-email?token=' + encodeURIComponent(token);
     try {
@@ -160,7 +160,7 @@ export class AuthController {
   }
 
   @Post('password/reset')
-  resetPassword(@Req() req: Request, @Body() body: Record<string, unknown>) {
+  async resetPassword(@Req() req: Request, @Body() body: Record<string, unknown>) {
     const token = typeof body?.token === 'string' ? body.token : '';
     const password = body?.password;
     if (!/^[a-f0-9]{64}$/.test(token) || typeof password !== 'string' || !validPassword(password))
@@ -170,7 +170,7 @@ export class AuthController {
     if (!row) return fail(400, 'The recovery link is invalid or expired.');
     this.db().exec('BEGIN IMMEDIATE');
     try {
-      this.db().prepare('UPDATE users SET password=?,password_changed_at=? WHERE id=?').run(hashPassword(password), new Date().toISOString(), row.user_id);
+      this.db().prepare('UPDATE users SET password=?,password_changed_at=? WHERE id=?').run(await hashPasswordAsync(password), new Date().toISOString(), row.user_id);
       this.db().prepare('DELETE FROM sessions WHERE user_id=?').run(row.user_id);
       this.db().prepare('DELETE FROM auth_tokens WHERE user_id=?').run(row.user_id);
       this.db().exec('COMMIT');
@@ -271,7 +271,7 @@ export class AuthController {
           return res.redirect(303, '/user/login?error=link_provider_first');
         }
         const inserted = this.db().prepare("INSERT INTO users(name,email,password,role,account_status,email_verified_at) VALUES(?,?,?,'user','active',?)")
-          .run(identity.name, identity.email, hashPassword(createOpaqueToken()), new Date().toISOString());
+          .run(identity.name, identity.email, await hashPasswordAsync(createOpaqueToken()), new Date().toISOString());
         userId = Number(inserted.lastInsertRowid);
         this.db().prepare('INSERT INTO oauth_accounts(user_id,provider,provider_user_id,email,created_at) VALUES(?,?,?,?,?)').run(userId, provider, identity.providerUserId, identity.email, this.now());
       }
