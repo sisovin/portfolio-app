@@ -1,5 +1,7 @@
 // Use ONLY against a disposable local database; creates and deletes test content and creates one test user/message.
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { Algorithm, Version, hash } from '@node-rs/argon2';
 const base=process.env.SMOKE_BASE||'http://localhost:3000';
 if(!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base))throw new Error('Smoke test is restricted to a local HTTP server.');
 if(process.env.SMOKE_ALLOW_WRITE!=='yes')throw new Error('Set SMOKE_ALLOW_WRITE=yes only for a disposable test database.');
@@ -7,10 +9,21 @@ if(!process.env.ADMIN_EMAIL||!process.env.ADMIN_PASSWORD)throw new Error('Supply
 let admin='',user='';
 async function req(path,{method='GET',body,session='',expected=200,origin=base}={}){const res=await fetch(base+'/api'+path,{method,headers:{'Content-Type':'application/json',Origin:origin,...(session?{Cookie:session}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await res.json();assert.equal(res.status,expected,`${method} ${path}: ${JSON.stringify(data)}`);return {data,cookie:res.headers.get('set-cookie')?.split(';')[0]||''};}
 const suffix=Date.now();let id;
+const userEmail=`smoke-${suffix}@example.invalid`;
+const userPassword='Unique-Smoke-Test-Password-123';
+const db=new DatabaseSync(process.env.DATABASE_PATH);
 try{
+ const userHash=await hash(userPassword,{algorithm:Algorithm.Argon2id,version:Version.V0x13,memoryCost:19456,timeCost:2,parallelism:1,outputLen:32});
+ db.prepare("INSERT INTO users(name,email,password,role,account_status,email_verified_at) VALUES(?,?,?,'user','active',?)")
+   .run('Smoke Test',userEmail,userHash,new Date().toISOString());
  await req('/health');await req('/admin/dashboard',{expected:401});
  const a=await req('/auth/login/admin',{method:'POST',body:{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD},expected:201});admin=a.cookie;assert.ok(admin);assert.equal(a.data.user.role,'admin');
- const u=await req('/auth/register',{method:'POST',body:{name:'Smoke Test',email:`smoke-${suffix}@example.invalid`,password:'Unique-Smoke-Test-Password-123',role:'admin'},expected:201});user=u.cookie;assert.equal(u.data.user.role,'user');
+ const adminHash=db.prepare("SELECT password FROM users WHERE email=? COLLATE NOCASE").get(process.env.ADMIN_EMAIL);assert.match(adminHash.password,/^\\$argon2id\\$/);
+ const u=await req('/auth/login/user',{method:'POST',body:{email:userEmail,password:userPassword},expected:201});user=u.cookie;assert.ok(user);assert.equal(u.data.user.role,'user');
+ const pending=await req('/auth/register',{method:'POST',body:{name:'Pending Smoke',email:`pending-${suffix}@example.invalid`,password:'Unique-Pending-Smoke-Password-123'},expected:201});
+ assert.equal(pending.data.verificationRequired,true);assert.equal(pending.data.delivery,'not_configured');assert.equal(pending.cookie,'');
+ await req('/auth/login/user',{method:'POST',body:{email:`pending-${suffix}@example.invalid`,password:'Unique-Pending-Smoke-Password-123'},expected:401});
+ const recovery=await req('/auth/password/forgot',{method:'POST',body:{email:userEmail},expected:201});assert.match(recovery.data.message,/If an active account matches/);
  await req('/admin/items',{session:user,expected:403});await req('/me/bookmarks',{session:admin,expected:403});
  const item={type:'projects',slug:`smoke-${suffix}`,title:'Smoke project',summary:'Test content',body:'Test body',tags:['Test'],label:'Test',date:'',url:'',image:'',published:false,sortOrder:9999};
  const created=await req('/admin/items',{method:'POST',body:item,session:admin,expected:201});id=created.data.id;
@@ -22,4 +35,4 @@ try{
  await req('/admin/items/'+id,{method:'PUT',body:item,session:admin,origin:'https://untrusted.example',expected:403});
  await req('/auth/logout',{method:'POST',session:user,expected:201});await req('/me/bookmarks',{session:user,expected:401});
  console.log('PASS: health, authentication, roles, draft visibility, revision publishing, media, homepage, bookmarks, inbox, origin checks, logout.');
-}finally{if(id&&admin){const entry=(await req('/admin/items',{session:admin})).data.find(i=>i.id===id);if(entry?.published)await req('/admin/items/'+id+'/transition',{method:'POST',body:{action:'unpublish',revision:entry.revision},session:admin,expected:201});const latest=(await req('/admin/items',{session:admin})).data.find(i=>i.id===id);await req('/admin/items/'+id,{method:'DELETE',session:admin,body:{revision:latest.revision}});}if(admin)await req('/auth/logout',{method:'POST',session:admin,expected:201});}
+}finally{if(id&&admin){const entry=(await req('/admin/items',{session:admin})).data.find(i=>i.id===id);if(entry?.published)await req('/admin/items/'+id+'/transition',{method:'POST',body:{action:'unpublish',revision:entry.revision},session:admin,expected:201});const latest=(await req('/admin/items',{session:admin})).data.find(i=>i.id===id);await req('/admin/items/'+id,{method:'DELETE',session:admin,body:{revision:latest.revision}});}if(admin)await req('/auth/logout',{method:'POST',session:admin,expected:201});db.close();}
