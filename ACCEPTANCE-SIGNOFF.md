@@ -1,0 +1,14 @@
+# M2.1 operational acceptance record (blank, NOT approved)
+- Version: 0.2.1
+- Operator / reviewer:
+- Date and environment:
+- M1.2 approval evidence:
+- M2 approval evidence:
+- SHA-256 of package-lock.json:
+- Live acceptance log folder:
+- Dependency audit result:
+- Migration and recovery on a copy result:
+- Desktop/mobile reference UI and keyboard review:
+- Outstanding defects / risks:
+- Decision (approve/reject): PENDING
+- Signature / explicit human approval:

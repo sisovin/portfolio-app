@@ -1,0 +1,1 @@
+PASS: backend strict TypeScript check with local Node typings and substitute framework declarations; not framework typecheck.

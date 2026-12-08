@@ -1,0 +1,1 @@
+PASS: rich-text renderer JSX diagnostic: formatting, safe links, library image, raw HTML text, rejected JavaScript/data URLs. Not a browser XSS penetration test.

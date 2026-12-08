@@ -1,0 +1,4 @@
+PASS: syntax transpilation of 34 TypeScript/TSX files (not full typechecking).
+PASS: SQLite bootstrap, seed persistence, credential guard, item formatting, foreign keys and cascade deletion, and simulated legacy-schema upgrade preserving profile, users and content.
+(node:4541) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)

@@ -1,0 +1,8 @@
+(node:6023) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS: M2-shaped media schema migration is additive, idempotent and preserves all 10 tables.
+PASS: injected transactional failure rolls back item and event together.
+PASS: actual backup CLI captured committed WAL state while source connection remained open.
+PASS: restore to new path recovers every row, BLOB, pending revision, session, bookmark and message; original file protected.
+PASS: corrupt source refused, incomplete destination removed.
+5/5 real SQLite recovery checks passed. No production data accessed.

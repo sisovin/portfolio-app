@@ -1,0 +1,2 @@
+
+Online dependency installation command exceeded the 15-second execution limit; registry ping independently reproduced EAI_AGAIN. No successful install established.

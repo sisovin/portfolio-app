@@ -1,0 +1,1 @@
+import {getPortfolio} from '@/lib/api';import {AboutBlock,Offline} from '@/components/public';export const metadata={title:'About'};export default async function About(){const data=await getPortfolio();if(!data)return <Offline/>;return <section className="shell section"><AboutBlock data={data}/></section>}

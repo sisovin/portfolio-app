@@ -1,0 +1,9 @@
+sharp 0.34.1 libvips 8.16.1
+PASS: PNG decode and dimensions
+PASS: JPEG auto-orientation and metadata removal
+PASS: WebP full decode
+PASS: pixel and dimension caps
+PASS: truncated and appended containers rejected
+PASS: unsupported formats and upload size rejected
+PASS: two-decoder concurrency limit
+7/7 native image-security checks passed.

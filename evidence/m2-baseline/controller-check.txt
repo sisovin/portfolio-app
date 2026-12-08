@@ -1,0 +1,18 @@
+PASS: anonymous admin access denied
+PASS: admin authentication preserves spaces, cookie flags and safe response
+PASS: registration cannot grant admin role; duplicate email denied
+PASS: cross-role isolation and correct portal
+PASS: session rotation revokes original token
+PASS: draft visibility and publish permissions
+PASS: bookmarks isolated by account
+PASS: contact inbox and user directory protected
+PASS: restart preserves session, content and bookmarks
+PASS: password change preserves exact password and revokes all sessions
+PASS: logout and expiry invalidate sessions
+PASS: review protects published version; stale edits rejected; return and approve
+PASS: homepage validation and persistence
+PASS: media upload validates bytes, de-duplicates, and protects references
+PASS: CMS records survive restart and admin-only access
+15/15 direct controller checks passed (not HTTP or Nest runtime).
+(node:4548) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
