@@ -61,7 +61,7 @@ try {
   Run-Checked { npm run typecheck };Run-Checked { npm test };Run-Checked { node scripts/check-source.cjs };Run-Checked { node scripts/check-controller.cjs };Run-Checked { node scripts/check-rich-text.cjs };Run-Checked { node scripts/check-recovery.cjs };Run-Checked { node scripts/check-image-security.cjs };Run-Checked { npm run build }
   $root=(Get-Location).Path;$next=(& node -p "require.resolve('next/dist/bin/next')").Trim();
   function Start-Api { param([string]$tag); Start-Process -FilePath $node -ArgumentList 'dist/main.js' -WorkingDirectory (Join-Path $root 'apps/api') -PassThru -RedirectStandardOutput (Join-Path $logs "api-$tag.out.log") -RedirectStandardError (Join-Path $logs "api-$tag.err.log") }
-  function Wait-Health { for($i=0;$i -lt 60;$i++){try{$r=Invoke-RestMethod 'http://127.0.0.1:3100/api/health' -TimeoutSec 2;if($r.status -eq 'ok' -and $r.version -eq '0.2.1'){return}}catch{};Start-Sleep -Seconds 1};throw 'Health endpoint did not become ready. Inspect evidence logs.' }
+  function Wait-Health { for($i=0;$i -lt 60;$i++){try{$r=Invoke-RestMethod 'http://127.0.0.1:3100/api/health' -TimeoutSec 2;if($r.status -eq 'ok' -and $r.version -eq '0.3.0'){return}}catch{};Start-Sleep -Seconds 1};throw 'Health endpoint did not become ready. Inspect evidence logs.' }
   $api=Start-Api 'initial';$web=Start-Process -FilePath $node -ArgumentList @('"'+$next+'"','start','-H','127.0.0.1','-p','3100') -WorkingDirectory (Join-Path $root 'apps/web') -PassThru -RedirectStandardOutput (Join-Path $logs 'web.out.log') -RedirectStandardError (Join-Path $logs 'web.err.log')
   Wait-Health;Run-Checked { node scripts/smoke.mjs }
   # Restart the API using the same isolated database and prove persisted test data through the live HTTP API.
