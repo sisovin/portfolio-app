@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../src/store.ts';
 import { resetAdminPassword } from '../src/admin-recovery.ts';
 import { isArgon2idHash, verifyPasswordAsync } from '../src/security.ts';
@@ -26,8 +25,8 @@ test('administrator recovery writes Argon2id, resets lockout and revokes session
     assert.equal(updated.failed_login_count,0);
     assert.equal(updated.locked_until,null);
     assert.equal(updated.account_status,'suspended');
-    assert.equal(db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id=?').get(admin.id).n,0);
-    assert.equal(db.prepare('SELECT COUNT(*) n FROM auth_tokens WHERE user_id=?').get(admin.id).n,0);
+    assert.equal((db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id=?').get(admin.id) as {n:number}).n,0);
+    assert.equal((db.prepare('SELECT COUNT(*) n FROM auth_tokens WHERE user_id=?').get(admin.id) as {n:number}).n,0);
     const event=db.prepare("SELECT event,metadata FROM auth_events WHERE subject_user_id=? ORDER BY id DESC LIMIT 1").get(admin.id) as any;
     assert.equal(event.event,'admin.password_reset.local_cli');
     assert.equal(JSON.parse(event.metadata).hash,'argon2id');
@@ -42,6 +41,6 @@ test('administrator recovery refuses unknown identities and weak passwords witho
     await assert.rejects(resetAdminPassword(db,'admin@example.invalid','weak'),/12–128/);
     const after=db.prepare('SELECT password FROM users WHERE role=\'admin\'').get() as {password:string};
     assert.equal(after.password,before.password);
-    assert.equal(db.prepare('SELECT COUNT(*) n FROM auth_events').get().n,0);
+    assert.equal((db.prepare('SELECT COUNT(*) n FROM auth_events').get() as {n:number}).n,0);
   } finally { db.close(); }
 });
