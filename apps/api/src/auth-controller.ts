@@ -160,7 +160,7 @@ export class AuthController {
   }
 
   @Post('password/reset')
-  async resetPassword(@Req() req: Request, @Body() body: Record<string, unknown>) {
+  async resetPassword(@Req() req: Request, @Body() body: Record<string, unknown>, @Res({passthrough:true}) res: Response) {
     const token = typeof body?.token === 'string' ? body.token : '';
     const password = body?.password;
     if (!/^[a-f0-9]{64}$/.test(token) || typeof password !== 'string' || !validPassword(password))
@@ -168,14 +168,21 @@ export class AuthController {
     const row = this.db().prepare("SELECT id,user_id FROM auth_tokens WHERE token_hash=? AND purpose='password_reset' AND expires>? AND used_at IS NULL")
       .get(hashOpaqueToken(token), this.now()) as {id:string;user_id:number}|undefined;
     if (!row) return fail(400, 'The recovery link is invalid or expired.');
+    const passwordHash = await hashPasswordAsync(password);
     this.db().exec('BEGIN IMMEDIATE');
     try {
-      this.db().prepare('UPDATE users SET password=?,password_changed_at=? WHERE id=?').run(await hashPasswordAsync(password), new Date().toISOString(), row.user_id);
+      const consumed = this.db().prepare("UPDATE auth_tokens SET used_at=? WHERE id=? AND used_at IS NULL AND expires>?")
+        .run(this.now(), row.id, this.now());
+      if (!consumed.changes) throw new HttpException('The recovery link is invalid or expired.', 400);
+      this.db().prepare('UPDATE users SET password=?,password_changed_at=?,failed_login_count=0,locked_until=NULL WHERE id=?')
+        .run(passwordHash, new Date().toISOString(), row.user_id);
       this.db().prepare('DELETE FROM sessions WHERE user_id=?').run(row.user_id);
       this.db().prepare('DELETE FROM auth_tokens WHERE user_id=?').run(row.user_id);
+      this.db().prepare('DELETE FROM oauth_states WHERE user_id=?').run(row.user_id);
       this.db().exec('COMMIT');
     } catch (e) { this.db().exec('ROLLBACK'); throw e; }
     this.audit(req, 'password_reset.completed', row.user_id);
+    res.clearCookie(COOKIE, { httpOnly:true, sameSite:'lax', secure:this.secure(), path:'/' });
     return { ok: true };
   }
 
