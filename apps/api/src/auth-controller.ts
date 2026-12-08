@@ -286,6 +286,13 @@ export class AuthController {
     }
   }
 
+  @Get('admin/audit')
+  adminAudit(@Req() req: Request) {
+    const admin = this.current(req);
+    if (!admin || admin.role !== 'admin') return fail(403, 'Administrator access required.');
+    return this.db().prepare('SELECT id,actor_user_id,subject_user_id,event,metadata,created_at FROM auth_events ORDER BY id DESC LIMIT 200').all();
+  }
+
   @Post('admin/users/:id/status')
   setAccountStatus(@Req() req: Request, @Body() body: Record<string, unknown>, @Param('id') idRaw: string) {
     const admin = this.current(req);
