@@ -1,6 +1,6 @@
 {
   "name": "personal-portfolio-platform",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "private": true,
   "workspaces": [
     "apps/*"

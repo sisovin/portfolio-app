@@ -19,6 +19,7 @@ function load(file){
  const req=s=>{
   if(s==='@nestjs/common')return new Proxy({HttpException},{get:(o,k)=>o[k]||decorator});
   if(s==='@nestjs/core'||s==='reflect-metadata'||s==='dotenv/config')return {};
+  if(s.endsWith('.json'))return require(path.resolve(path.dirname(file),s));
   if(s.startsWith('.'))return load(path.join(path.dirname(file),s));
   return require(s);
  };
@@ -56,6 +57,42 @@ const passwordHash=()=>{const salt=randomBytes(16).toString('hex');return salt+'
    assert.equal(user.role,'user');assert.equal(user.account_status,'pending_verification');assert.ok(isArgon2idHash(user.password));
    await statusAsync(()=>api.login('user',{email,password},req(),response()),401);
    await statusAsync(()=>api.login('admin',{email,password},req(),response()),401);
+  });
+  await check('email verification and password recovery consume delivered tokens only once',async()=>{
+   const email='verified@example.invalid',password='Verification-Test-Password',newPassword='Reset-Test-Password-123';
+   const originalFetch=global.fetch;
+   let token;
+   process.env.RESEND_API_KEY='fixture-key';
+   process.env.EMAIL_FROM='Fixture <hello@example.invalid>';
+   global.fetch=async(url,options)=>{
+    assert.equal(url,'https://api.resend.com/emails');
+    const {to,text}=JSON.parse(options.body);
+    assert.deepEqual(to,[email]);
+    token=new URL(text.split('\n')[2]).searchParams.get('token');
+    return new Response(null,{status:200});
+   };
+   try{
+    const result=await auth.register(req(),{name:'Verified fixture',email,password});
+    assert.equal(result.delivery,'sent');
+    const verifyToken=token;
+    assert.deepEqual(auth.confirmVerification(req(),{token:verifyToken}),{ok:true});
+    status(()=>auth.confirmVerification(req(),{token:verifyToken}),400);
+    const first=response(),second=response();
+    for(const res of [first,second])await api.login('user',{email,password},req(),res);
+    await auth.forgotPassword(req(),{email});
+    assert.notEqual(token,verifyToken);
+    await auth.resetPassword(req(first.token),{token,password:newPassword},response());
+    await statusAsync(()=>auth.resetPassword(req(),{token,password:newPassword},response()),400);
+    for(const res of [first,second])assert.equal(api.me(req(res.token)).user,null);
+    await statusAsync(()=>api.login('user',{email,password},req(),response()),401);
+    const fresh=response();
+    await api.login('user',{email,password:newPassword},req(),fresh);
+    assert.equal(api.me(req(fresh.token)).user.role,'user');
+   }finally{
+    global.fetch=originalFetch;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
+   }
   });
   const userPassword='  Test user password  ';
   service.db.prepare("INSERT INTO users(name,email,password,role,account_status,email_verified_at) VALUES(?,?,?,'user','active',?)")
@@ -112,6 +149,46 @@ const passwordHash=()=>{const salt=randomBytes(16).toString('hex');return salt+'
    await statusAsync(()=>api.login('admin',{email:adminEmail,password:adminPassword},req(),response()),401);
    const fresh=response();await api.login('admin',{email:adminEmail,password:recoveryPassword},req(),fresh);adminToken=fresh.token;
   });
+  await check('OAuth linking returns to the correct security tab and rechecks the session after provider calls',async()=>{
+   const originalFetch=global.fetch;
+   const redirect={status:0,url:'',redirect(code,url){this.status=code;this.url=url;}};
+   process.env.GOOGLE_CLIENT_ID='fixture-id';
+   process.env.GOOGLE_CLIENT_SECRET='fixture-secret';
+   const provider='google';
+   const start=token=>{
+    auth.oauthStart({...req(token),query:{intent:'link'}},redirect,provider);
+    assert.equal(redirect.status,302);
+    const url=new URL(redirect.url);
+    assert.equal(url.searchParams.get('code_challenge_method'),'S256');
+    return url.searchParams.get('state');
+   };
+   const callback=(token,state)=>auth.oauthCallback({...req(token),query:{state,code:'fixture-code'}},redirect,provider);
+   try{
+    let revoke=false;
+    global.fetch=async url=>{
+     if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'fixture-token'});
+     assert.equal(url,'https://openidconnect.googleapis.com/v1/userinfo');
+     if(revoke)api.logout(req(other.token),response());
+     return Response.json({sub:revoke?'unlinked-user':'admin-fixture',email:'provider@example.invalid',email_verified:true});
+    };
+    const adminState=start(adminToken);
+    await callback(adminToken,adminState);
+    assert.equal(redirect.url,'/admin/dashboard?tab=security&linked=google');
+    assert.equal(auth.providers(req(adminToken))[0].provider,'google');
+    await callback(adminToken,adminState);
+    assert.equal(redirect.url,'/user/login?error=oauth_expired');
+   const other=response();
+   await api.login('user',{email:'user@example.invalid',password:'  Changed test password  '},req(),other);
+    revoke=true;
+   await callback(other.token,start(other.token));
+    assert.equal(redirect.url,'/user/login?error=session_changed');
+    assert.equal(service.db.prepare('SELECT COUNT(*) n FROM oauth_accounts').get().n,1);
+   }finally{
+    global.fetch=originalFetch;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+   }
+  });
   await check('CMS remains protected and publishing behavior is unchanged',async()=>{
    const item={type:'projects',slug:'m31-security-test',title:'M3.1 Security Test',summary:'test',body:'test',tags:['test'],label:'Test',date:'',url:'',image:'',published:false,sortOrder:9999};
    const id=api.create(req(adminToken),item).id;status(()=>api.detail('projects',item.slug),404);
@@ -123,7 +200,7 @@ const passwordHash=()=>{const salt=randomBytes(16).toString('hex');return salt+'
   await check('logout invalidates the session',async()=>{
    api.logout(req(userToken),response());assert.equal(api.me(req(userToken)).user,null);
   });
-  console.log(passed+'/10 M3.1 direct controller checks passed. Database was disposable and removed.');
+  console.log(passed+' direct controller checks passed on a disposable database.');
  }finally{
   if(service)service.onModuleDestroy();
   fs.rmSync(dir,{recursive:true,force:true});

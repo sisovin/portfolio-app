@@ -10,6 +10,7 @@ import { profileSeed } from './seed';
 import { transaction,getHome,validateHome,parseImage,mediaList,mediaInUse,imageAllowed,MEDIA_PATH,mediaIsPublic,pruneFeatured } from './cms';
 import { normalizeImage } from './image-security';
 import { AuthController } from './auth-controller';
+const releaseVersion = (require('../package.json') as {version: string}).version;
 const origin=process.env.APP_ORIGIN||'http://localhost:3000';
 const secure=secureCookieFor(origin,process.env.COOKIE_SECURE);
 const cookieName='portfolio_session';
@@ -55,7 +56,7 @@ export class Service implements OnModuleDestroy {
 @Controller()
 export class Api {
  constructor(private readonly s:Service){}
- @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:'0.3.1'};}
+ @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:releaseVersion};}
  @Get('public/portfolio') portfolio(){return {profile:this.s.profile(),items:this.s.items(),home:getHome(this.s.db)};}
  @Get('public/items/:type/:slug') detail(@Param('type') type:string,@Param('slug') slug:string){if(!isType(type))return fail(404,'Not found');const row=this.s.db.prepare('SELECT * FROM items WHERE type=? AND slug=? AND published=1').get(type,slug);if(!row)return fail(404,'Not found');return formatItem(row);}
  @Post('public/contact') contact(@Body() raw:unknown){const b=obj(raw);this.s.db.prepare('INSERT INTO messages(name,email,subject,message) VALUES(?,?,?,?)').run(str(b.name,120,2),email(b.email),str(b.subject,200,2),str(b.message,4000,10));return {ok:true};}

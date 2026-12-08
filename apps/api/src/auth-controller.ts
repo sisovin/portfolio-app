@@ -53,6 +53,11 @@ export class AuthController {
     if (user) this.db().prepare('UPDATE sessions SET last_seen_at=? WHERE token_hash=?').run(this.now(), tokenHash(token));
     return user;
   }
+  private linkingAccount(req: Request, saved: {user_id: number; session_token_hash: string}) {
+    const user = this.current(req);
+    if (user?.id === saved.user_id && tokenHash(cookieValue(req)) === saved.session_token_hash) return user;
+    return null;
+  }
   private async deliver(to: string, subject: string, url: string, purpose: 'verify_email'|'password_reset') {
     const safeUrl = escapeHtml(url), title = purpose === 'verify_email' ? 'Verify your email address' : 'Reset your password';
     const text = title + '\n\n' + url + '\n\nThis link expires in 30 minutes. If you did not request this, you can ignore this message.';
@@ -256,19 +261,22 @@ export class AuthController {
     if (!saved) return res.redirect(303, '/user/login?error=oauth_expired');
     this.db().prepare('DELETE FROM oauth_states WHERE state_hash=?').run(hashOpaqueToken(state));
     try {
-      if (saved.intent === 'link' && (!this.current(req) || this.current(req)?.id !== saved.user_id || tokenHash(cookieValue(req)) !== saved.session_token_hash))
-        return res.redirect(303, '/user/security?error=session_changed');
+      if (saved.intent === 'link' && !this.linkingAccount(req, saved))
+        return res.redirect(303, '/user/login?error=session_changed');
       const redirect = oauthRedirectUri(provider, this.origin());
       const accessToken = await exchangeOAuthCode(provider, code, saved.code_verifier, redirect);
       const identity = await fetchOAuthIdentity(provider, accessToken);
       const linked = this.db().prepare('SELECT user_id FROM oauth_accounts WHERE provider=? AND provider_user_id=?').get(provider, identity.providerUserId) as {user_id:number}|undefined;
       let userId: number;
       if (saved.intent === 'link') {
-        if (linked && linked.user_id !== saved.user_id) return res.redirect(303, '/user/security?error=provider_linked');
-        userId = Number(saved.user_id);
+        const user = this.linkingAccount(req, saved);
+        if (!user) return res.redirect(303, '/user/login?error=session_changed');
+        const securityPage = '/' + user.role + '/dashboard?tab=security';
+        if (linked && linked.user_id !== user.id) return res.redirect(303, securityPage + '&error=provider_linked');
+        userId = user.id;
         this.db().prepare('INSERT OR IGNORE INTO oauth_accounts(user_id,provider,provider_user_id,email,created_at) VALUES(?,?,?,?,?)').run(userId, provider, identity.providerUserId, identity.email, this.now());
         this.audit(req, 'oauth.account_linked', userId, userId, { provider });
-        return res.redirect(303, '/user/security?linked=' + provider);
+        return res.redirect(303, securityPage + '&linked=' + provider);
       }
       if (linked) userId = linked.user_id;
       else {

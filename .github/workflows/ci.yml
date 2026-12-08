@@ -18,9 +18,11 @@ jobs:
           node-version: '22.16.0'
           cache: npm
       - run: npm ci
+      - run: node scripts/check-version.mjs
       - run: npm run typecheck
       - run: node --check scripts/reset-admin-password.cjs
       - run: node --check scripts/smoke.mjs
       - run: npm test
       - run: node scripts/check-controller.cjs
+      - run: node scripts/check-recovery.cjs
       - run: npm run build
