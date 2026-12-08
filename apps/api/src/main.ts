@@ -114,8 +114,10 @@ export class Api {
   const nextHash=await hashPasswordAsync(next);
   this.s.db.exec('BEGIN IMMEDIATE');
   try{
-    this.s.db.prepare('UPDATE users SET password=?,password_changed_at=? WHERE id=?').run(nextHash,new Date().toISOString(),u.id);
+    this.s.db.prepare('UPDATE users SET password=?,password_changed_at=?,failed_login_count=0,locked_until=NULL WHERE id=?').run(nextHash,new Date().toISOString(),u.id);
     this.s.db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
+    this.s.db.prepare('DELETE FROM auth_tokens WHERE user_id=?').run(u.id);
+    this.s.db.prepare('DELETE FROM oauth_states WHERE user_id=?').run(u.id);
     recordAuthEvent(this.s.db,req,'password.changed',u.id,u.id);
     this.s.db.exec('COMMIT');
   }catch(e){this.s.db.exec('ROLLBACK');throw e;}
