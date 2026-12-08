@@ -65,6 +65,29 @@ export class AuthController {
     return token;
   }
 
+  @Post('register')
+  async register(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const name = typeof body?.name === 'string' ? body.name.trim() : '';
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = body?.password;
+    if (name.length < 2 || name.length > 120 || !validEmail(email) || typeof password !== 'string' || !validPassword(password))
+      return fail(400, 'Provide a valid name, email address and password of at least 12 characters.');
+    if (this.db().prepare('SELECT id FROM users WHERE email=? COLLATE NOCASE').get(email))
+      return fail(409, 'An account already exists with this email.');
+    const id = Number(this.db().prepare("INSERT INTO users(name,email,password,role,account_status) VALUES(?,?,?,'user','pending_verification')")
+      .run(name, email, hashPassword(password)).lastInsertRowid);
+    const token = this.createToken(id, 'verify_email');
+    const url = this.origin() + '/auth/verify-email?token=' + encodeURIComponent(token);
+    try {
+      const sent = await this.deliver(email, 'Verify your portfolio account', url, 'verify_email');
+      this.audit(req, 'account.registered', id, id, { delivery: sent ? 'sent' : 'not_configured' });
+      return { ok: true, verificationRequired: true, delivery: sent ? 'sent' : 'not_configured', message: 'Your account is pending email verification. Check your inbox to activate it.' };
+    } catch {
+      this.audit(req, 'account.registration_email_failed', id, id);
+      return { ok: true, verificationRequired: true, delivery: 'failed', message: 'Your account was created, but verification email delivery failed. Contact the administrator.' };
+    }
+  }
+
   @Post('verify-email/request')
   async requestVerification(@Req() req: Request) {
     const user = this.current(req);
