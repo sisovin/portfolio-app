@@ -24,6 +24,13 @@ def fixture_token(email, purpose):
 
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None)
+    no_script=browser.new_context(java_script_enabled=False)
+    static_login=no_script.new_page()
+    static_login.goto(base+'/user/login')
+    expect(static_login.get_by_role('button',name='Sign in',exact=True)).to_be_disabled()
+    expect(static_login.locator('form')).to_have_attribute('method','post')
+    no_script.close()
+    checks.append('sign-in waits for the client and uses POST')
     context=browser.new_context(viewport={'width':1440,'height':900},reduced_motion='reduce')
     page=context.new_page();page.on('pageerror',lambda exc:errors.append(str(exc)))
     def go(route):
@@ -96,9 +103,14 @@ with sync_playwright() as p:
     assert page.request.get(base+'/api/auth/me').json()['user'] is None
     token=fixture_token(email,'verify_email')
     go('/auth/verify-email?token='+token);expect(page.get_by_role('status')).to_contain_text('Your email is verified.')
-    page.reload();expect(page.get_by_role('alert')).to_contain_text('invalid or expired')
-    def sign_in(password):
-        go('/user/login');page.get_by_label('Email address').fill(email);page.get_by_label('Password',exact=True).fill(password);page.get_by_role('button',name='Sign in',exact=True).click()
+    page.reload();expect(page.get_by_role('alert').filter(has_text='Verification link is invalid or expired.')).to_be_visible()
+    def sign_in(password, expected=201):
+        go('/user/login')
+        page.get_by_label('Email address').fill(email)
+        page.get_by_label('Password',exact=True).fill(password)
+        with page.expect_response(lambda response: response.url==base+'/api/auth/login/user' and response.request.method=='POST') as login:
+            page.get_by_role('button',name='Sign in',exact=True).click()
+        assert login.value.status==expected, f'User sign-in expected HTTP {expected}, got {login.value.status}'
     sign_in(userpass);expect(page).to_have_url(base+'/user/dashboard');expect(page.get_by_role('heading',name='Welcome, Browser Member.')).to_be_visible();assert page.request.get(base+'/api/admin/items').status==403
     go('/user/dashboard?tab=security');expect(page.get_by_role('heading',name='Account security',exact=True)).to_be_visible()
     checks.append('verified sign-in and security dashboard deep link')
@@ -110,7 +122,7 @@ with sync_playwright() as p:
     page.get_by_label('New password',exact=True).fill(updated_password);page.get_by_label('Confirm password',exact=True).fill(updated_password)
     page.get_by_role('button',name='Save new password').click();expect(page.get_by_role('status')).to_contain_text('All previous sessions have been revoked')
     assert page.request.get(base+'/api/auth/me').json()['user'] is None
-    sign_in(userpass);expect(page.get_by_role('alert')).to_be_visible()
+    sign_in(userpass,401);expect(page.locator('form').get_by_role('alert')).to_be_visible()
     sign_in(updated_password);expect(page).to_have_url(base+'/user/dashboard')
     checks.append('password recovery revokes session and preserves exact password')
     go('/contact');page.get_by_label('Your name').fill('Browser Visitor');page.get_by_label('Email').fill('browser@example.invalid');page.get_by_label('Subject').fill('Browser '+stamp);page.get_by_label('Message',exact=True).fill('Test message for disposable acceptance database.');page.get_by_role('button',name='Send message').click();expect(page.get_by_role('status')).to_contain_text('Your message has been received.');checks.append('contact form')
