@@ -5,7 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { Module, Controller, Get, Post, Put, Delete, Param, Body, Req, Res, HttpException, Injectable, OnModuleDestroy } from '@nestjs/common';
 import type { Request, Response, NextFunction } from 'express';
 import { openStore, formatItem } from './store';
-import { hashPassword, hashPasswordAsync, verifyPasswordAsync, needsPasswordRehash, newToken, tokenHash, validEmail, validPassword, isType, safeUrl, slugify, canAccess, validLoginPassword, secureCookieFor } from './security';
+import { hashPasswordAsync, verifyPasswordAsync, needsPasswordRehash, newToken, tokenHash, validEmail, validPassword, isType, safeUrl, slugify, canAccess, validLoginPassword, secureCookieFor } from './security';
 import { profileSeed } from './seed';
 import { transaction,getHome,validateHome,parseImage,mediaList,mediaInUse,imageAllowed,MEDIA_PATH,mediaIsPublic,pruneFeatured } from './cms';
 import { normalizeImage } from './image-security';
