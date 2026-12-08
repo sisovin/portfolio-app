@@ -59,6 +59,7 @@ function readSecret(prompt) {
   const confirmation = await readSecret('Confirm new administrator password (input hidden): ');
   if (password !== confirmation) throw new Error('Passwords do not match. No account was changed.');
   const db = new DatabaseSync(databasePath);
+  db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;');
   try {
     migrateAuth(db);
     const result = await resetAdminPassword(db, email, password);
