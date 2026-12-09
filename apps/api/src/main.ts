@@ -11,7 +11,18 @@ import { transaction,getHome,validateHome,parseImage,mediaList,mediaInUse,imageA
 import { normalizeImage } from './image-security';
 import { AuthController } from './auth-controller';
 const releaseVersion = (require('../package.json') as {version: string}).version;
-const origin=process.env.APP_ORIGIN||'http://localhost:3000';
+const isProduction = process.env.NODE_ENV === 'production';
+const configuredOrigin = process.env.APP_ORIGIN;
+if (isProduction && !configuredOrigin) {
+  throw new Error('APP_ORIGIN must be set to the exact HTTPS frontend origin in production.');
+}
+const origin = configuredOrigin || 'http://localhost:3000';
+if (isProduction && new URL(origin).protocol !== 'https:') {
+  throw new Error('APP_ORIGIN must use HTTPS in production.');
+}
+if (isProduction && (!process.env.AUTH_AUDIT_SALT || process.env.AUTH_AUDIT_SALT.length < 32)) {
+  throw new Error('AUTH_AUDIT_SALT must be a stable random secret of at least 32 characters in production.');
+}
 const secure=secureCookieFor(origin,process.env.COOKIE_SECURE);
 const cookieName='portfolio_session';
 const ttl=7*24*60*60*1000;
