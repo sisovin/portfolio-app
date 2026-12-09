@@ -27,6 +27,9 @@ jobs:
       - run: node scripts/check-controller.cjs
       - run: node scripts/check-recovery.cjs
       - run: npm run build
+        env:
+          VERCEL: "1"
+          API_ORIGIN: https://portfolio-api.example.invalid
 
   container-acceptance:
     runs-on: ubuntu-latest
