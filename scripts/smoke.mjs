@@ -59,7 +59,7 @@ try{
  // Project CRUD, Markdown rich-text persistence, review workflow, and publication.
  const project={type:'projects',slug:projectSlug,title:'CMS acceptance project',summary:'CMS integration test',body:'## Rich text\n**Bold content**\n![CMS image]('+media.url+')',tags:['cms','acceptance'],label:'M3.5 CMS Acceptance',date:'',url:'',image:media.url,published:false,sortOrder:9998};
  const created=await req('/admin/items',{method:'POST',body:project,session:admin,expected:201});projectId=created.data.id;
- assert.equal((await req('/public/items/projects/'+projectSlug,{expected:404})).data.message,undefined);
+ const hiddenProject=await req('/public/items/projects/'+projectSlug,{expected:404});assert.equal(hiddenProject.data.message,'Not found');
  assert.equal((await fetch(base+media.url)).status,404);
  await transition(projectId,'publish',409); // review approval cannot be skipped
  await transition(projectId,'submit');
