@@ -1,10 +1,71 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
-export const hashPassword = (password: string) => {
-  const salt = randomBytes(16).toString('hex');
-  return `${salt}:${scryptSync(password,salt,64).toString('hex')}`;
-};
+import { randomBytes, scryptSync, scrypt, timingSafeEqual, createHash } from 'node:crypto';
+import {
+  Algorithm, Version, hash as argon2Hash, hashSync as argon2HashSync,
+  verify as argon2Verify, verifySync as argon2VerifySync, parseOptions
+} from '@node-rs/argon2';
+
+export const ARGON2_POLICY = Object.freeze({
+  algorithm: Algorithm.Argon2id,
+  version: Version.V0x13,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+  outputLen: 32
+});
+const argonOptions = { ...ARGON2_POLICY };
+
+export function hashPassword(password: string) {
+  return argon2HashSync(password, argonOptions);
+}
+export async function hashPasswordAsync(password: string) {
+  return argon2Hash(password, argonOptions);
+}
+export function isArgon2idHash(stored: string) {
+  return typeof stored === 'string' && stored.startsWith('$argon2id$');
+}
+function legacyScryptParts(stored: string) {
+  const match = /^([a-f0-9]{32}):([a-f0-9]{128})$/.exec(stored);
+  return match ? { salt: match[1], expected: Buffer.from(match[2], 'hex') } : null;
+}
+function verifyLegacyScrypt(password: string, stored: string) {
+  try {
+    const parts = legacyScryptParts(stored);
+    if (!parts) return false;
+    const actual = scryptSync(password, parts.salt, 64);
+    return parts.expected.length === actual.length && timingSafeEqual(actual, parts.expected);
+  } catch { return false; }
+}
 export function verifyPassword(password: string, stored: string) {
-  try { const [salt,hash] = stored.split(':'); const actual=scryptSync(password,salt,64); const expected=Buffer.from(hash,'hex'); return expected.length===actual.length && timingSafeEqual(expected,actual); } catch { return false; }
+  try {
+    if (isArgon2idHash(stored)) return argon2VerifySync(stored, password);
+    if (stored.startsWith('$argon2')) return false;
+    return verifyLegacyScrypt(password, stored);
+  } catch { return false; }
+}
+export async function verifyPasswordAsync(password: string, stored: string) {
+  try {
+    if (isArgon2idHash(stored)) return await argon2Verify(stored, password);
+    if (stored.startsWith('$argon2')) return false;
+    const parts = legacyScryptParts(stored);
+    if (!parts) return false;
+    const actual = await new Promise<Buffer>((resolve, reject) => {
+      scrypt(password, parts.salt, 64, (error, key) => error ? reject(error) : resolve(key as Buffer));
+    });
+    return parts.expected.length === actual.length && timingSafeEqual(actual, parts.expected);
+  } catch { return false; }
+}
+export function needsPasswordRehash(stored: string) {
+  if (!isArgon2idHash(stored)) return true;
+  try {
+    const parsed = parseOptions(stored);
+    return parsed.algorithm !== ARGON2_POLICY.algorithm ||
+      parsed.version !== ARGON2_POLICY.version ||
+      parsed.memoryCost < ARGON2_POLICY.memoryCost ||
+      parsed.timeCost < ARGON2_POLICY.timeCost ||
+      parsed.parallelism < ARGON2_POLICY.parallelism ||
+      parsed.outputLen < ARGON2_POLICY.outputLen ||
+      parsed.saltLen < 16;
+  } catch { return true; }
 }
 export const newToken=()=>randomBytes(32).toString('hex');
 export const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');

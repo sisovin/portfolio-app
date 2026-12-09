@@ -1,0 +1,1 @@
+import {Suspense} from 'react';import {VerifyEmail} from '@/components/auth-actions';export const metadata={title:'Verify email',robots:{index:false,follow:false}};export default function Page(){return <Suspense fallback={<div className="shell section">Loading verification…</div>}><VerifyEmail/></Suspense>}

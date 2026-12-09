@@ -33,3 +33,30 @@
 3. Run `scripts/accept-local.ps1` with disposable DB; inspect real browser results including auth roles, editor formatting/preview, publish and unpublish, media visibility, layout and keyboard navigation. Review real screenshots against supplied reference.
 4. Verify migration and restoration on a **copy** of existing database using README procedures. Confirm actual accounts, media, drafts and messages; rehearse rollback and protect backup files.
 5. Record version, date, operator, lockfile hash, evidence location, outstanding risks and explicit human approval. Do not promote to production or advance to M3 until all gates pass.
+
+## M3.5 v0.3.5 — Advanced CMS functional acceptance checklist (mapped 1:1)
+
+| # | Scope point | Acceptance check | Evidence reference |
+|---|---|---|---|
+| 1 | Rich-text editor create, edit and save | Admin can create/edit draft content in Markdown editor, use toolbar helpers, preview rendered output, and persist draft updates. | `apps/web/components/cms-tools.tsx` (`Editor`), `scripts/check-rich-text.cjs` |
+| 2 | Image upload, preview and retrieval | Admin can upload PNG/JPEG/WebP, preview selected/uploaded images in CMS, and retrieve stored media via `/api/public/media/:id` with access rules enforced. | `apps/web/components/cms-tools.tsx` (`MediaLibrary`), `apps/api/src/main.ts` (`POST /admin/media`, `GET /public/media/:id`), `scripts/smoke.mjs` |
+| 3 | Media library management | Admin can list media, update alt text, open image URL, and delete only when not referenced by published content, profile, or pending draft. | `apps/api/src/main.ts` (`GET/PUT/DELETE /admin/media`), `apps/api/src/cms.ts` (`mediaInUse`), `apps/web/components/cms-tools.tsx` (`MediaLibrary`) |
+| 4 | Project CRUD operations | Admin can create, edit, list, and delete project entries with revision protection and publish-state constraints. | `apps/api/src/main.ts` (`/admin/items` CRUD), `scripts/smoke.mjs` |
+| 5 | Custom project category management | Admin can set/update project category via `label`; public project filter dynamically reflects category values. | `apps/api/src/main.ts` (`saveItem` label), `apps/web/components/project-filter.tsx` |
+| 6 | Blog post management | Admin can create/edit/list/delete blog entries with the same validation, revision, and workflow protections as projects. | `apps/api/src/main.ts` (`isType`, `/admin/items`), `apps/web/components/dashboard.tsx` (`blog` tab) |
+| 7 | Draft, review, publish and unpublish workflows | Content transition path is enforced (`draft -> review -> publish`), return-to-draft is supported, unpublish is explicit, and invalid transitions are rejected. | `apps/api/src/main.ts` (`stage`, `transition`), `apps/web/components/dashboard.tsx`, `scripts/smoke.mjs` |
+| 8 | Dynamic homepage configuration | Admin can reorder/toggle homepage sections (hero always enabled), set project/blog limits, manage featured projects, and update CTA copy. | `apps/api/src/cms.ts` (`validateHome`), `apps/api/src/main.ts` (`/admin/home`), `apps/web/components/cms-tools.tsx` (`HomeEditor`) |
+| 9 | Image validation and upload security | Upload pipeline enforces type/size/pixel/dimension limits, rejects malformed/animated payloads, strips metadata, bounds decode concurrency, and enforces storage quota. | `apps/api/src/image-security.ts`, `apps/api/src/cms.ts` (`parseImage`), `scripts/check-image-security.cjs` |
+| 10 | Database persistence after application restart | Disposable acceptance run validates that CMS fixtures (published item, referenced media, homepage CTA/featured config) persist after API restart. | `scripts/accept-local.ps1`, `scripts/smoke.mjs`, `scripts/verify-restart.mjs` |
+
+## M3.6 v0.3.6 — Dashboard/RBAC/responsive acceptance checklist (mapped 1:1)
+
+| # | Scope point | Acceptance check | Evidence reference |
+|---|---|---|---|
+| 1 | Administrator dashboard and management navigation | Admin login lands on admin dashboard and can navigate management tabs (content, homepage, media, users, messages, profile) from one consolidated dashboard. | `apps/web/components/dashboard.tsx`, `apps/web/components/nav.tsx` |
+| 2 | User dashboard and personal profile | User login lands on user dashboard with profile section and personal saved/bookmark content views. | `apps/web/app/user/dashboard/page.tsx`, `apps/api/src/main.ts` (`GET /me/bookmarks`, `PUT /me/profile`) |
+| 3 | Role-based permissions | API enforces role checks on admin and user routes; wrong-role or unauthenticated access is denied by server-side session+role guards. | `apps/api/src/main.ts` (`require(req,'admin')`, `require(req,'user')`, `POST /auth/login/:role`) |
+| 4 | User account management | Registration, email verification, login, password reset/change, account status handling, and admin user-status actions are covered by auth endpoints/workflow. | `apps/api/src/auth-controller.ts`, `apps/web/components/auth.tsx`, `apps/api/src/main.ts` (`GET /admin/users`) |
+| 5 | Navigation consistency | Public/admin/user navigation surfaces remain role-aware and route-consistent across desktop and mobile menu states. | `apps/web/components/nav.tsx`, `apps/web/components/auth.tsx` |
+| 6 | Responsive desktop, tablet and mobile layouts | Source snapshot/layout checks and live-browser acceptance include responsive viewport coverage for key breakpoints. | `scripts/render-source-snapshots.cjs`, `scripts/check-snapshot-layout.py`, `scripts/live-browser.py` |
+| 7 | Authentication and authorization regression testing | Local acceptance flow re-runs auth/session-protected smoke checks and restart integrity checks before sign-off. | `scripts/accept-local.ps1`, `scripts/smoke.mjs`, `scripts/verify-restart.mjs` |
