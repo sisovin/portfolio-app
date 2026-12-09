@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           data_dir="$(mktemp -d)"
-          cleanup() { docker logs portfolio-api-ci 2>/dev/null || true; docker rm -f portfolio-api-ci >/dev/null 2>&1 || true; rm -rf "$data_dir"; }
+          cleanup() { docker logs portfolio-api-ci 2>/dev/null || true; docker rm -f portfolio-api-ci >/dev/null 2>&1 || true; sudo rm -rf "$data_dir"; }
           trap cleanup EXIT
           docker run -d --name portfolio-api-ci --mount "type=bind,src=$data_dir,dst=/var/data" -p 127.0.0.1:18080:10000 -e NODE_ENV=production -e HOST=0.0.0.0 -e PORT=10000 -e DATABASE_PATH=/var/data/portfolio.sqlite -e APP_ORIGIN=https://portfolio.example.invalid -e COOKIE_SECURE=true -e AUTH_AUDIT_SALT="$AUTH_AUDIT_SALT" -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PASSWORD="$ADMIN_PASSWORD" portfolio-api:ci
           for attempt in $(seq 1 30); do
