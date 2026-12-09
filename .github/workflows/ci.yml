@@ -1,0 +1,82 @@
+name: CI
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+    branches: [main]
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/check-version.mjs
+      - run: node scripts/check-deployment-config.mjs
+      - run: npm run typecheck
+      - run: node --check scripts/reset-admin-password.cjs
+      - run: node --check scripts/smoke.mjs
+      - run: npm test
+      - run: node scripts/check-controller.cjs
+      - run: node scripts/check-recovery.cjs
+      - run: npm run build
+        env:
+          VERCEL: "1"
+          API_ORIGIN: https://portfolio-api.example.invalid
+
+  container-acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production API image
+        run: docker build --pull --file apps/api/Dockerfile --tag portfolio-api:ci .
+      - name: Verify HTTPS startup, health, Argon2id bootstrap and SQLite persistence
+        shell: bash
+        env:
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: Ci-Only-Password-9482!NeverReuse
+          AUTH_AUDIT_SALT: ci-only-audit-salt-0123456789abcdef0123456789abcdef
+        run: |
+          set -euo pipefail
+          data_dir="$(mktemp -d)"
+          cleanup() { docker logs portfolio-api-ci 2>/dev/null || true; docker rm -f portfolio-api-ci >/dev/null 2>&1 || true; sudo rm -rf "$data_dir"; }
+          trap cleanup EXIT
+          docker run -d --name portfolio-api-ci --mount "type=bind,src=$data_dir,dst=/var/data" -p 127.0.0.1:18080:10000 -e NODE_ENV=production -e HOST=0.0.0.0 -e PORT=10000 -e DATABASE_PATH=/var/data/portfolio.sqlite -e APP_ORIGIN=https://portfolio.example.invalid -e COOKIE_SECURE=true -e AUTH_AUDIT_SALT="$AUTH_AUDIT_SALT" -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PASSWORD="$ADMIN_PASSWORD" portfolio-api:ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/api/health >/tmp/portfolio-health.json; then break; fi
+            sleep 2
+          done
+          node -e "const h=require('/tmp/portfolio-health.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
+          echo 'PASS: production health endpoint'
+          login_payload="$(node -e 'process.stdout.write(JSON.stringify({email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD}))')"
+          curl --fail --silent --show-error -D /tmp/portfolio-login.headers -o /tmp/portfolio-login.json -H 'Origin: https://portfolio.example.invalid' -H 'Content-Type: application/json' --data "$login_payload" http://127.0.0.1:18080/api/auth/login/admin
+          echo 'PASS: admin login returned HTTP 200'
+          node -e "const x=require('/tmp/portfolio-login.json'); if(x.user?.role!=='admin') process.exit(1)"
+          echo 'PASS: admin role verified in login response'
+          node -e "const h=require('node:fs').readFileSync('/tmp/portfolio-login.headers','utf8').toLowerCase(); const f={cookie:h.includes('set-cookie: portfolio_session='),httpOnly:h.includes('httponly'),secure:h.includes('; secure'),sameSite:h.includes('samesite=lax'),path:h.includes('path=/')}; console.log('Cookie flags: '+JSON.stringify(f)); if(Object.values(f).some(v=>!v)) process.exit(1)"
+          echo 'PASS: Secure, HttpOnly, SameSite=Lax and Path cookie flags'
+          session_cookie="$(grep -i '^set-cookie: portfolio_session=' /tmp/portfolio-login.headers | head -n1 | sed 's/^[^:]*: *//' | cut -d';' -f1 | tr -d '\r')"
+          echo "Session cookie extracted (${#session_cookie} characters)"
+          test -n "$session_cookie"
+          curl --fail --silent --show-error -H "Cookie: $session_cookie" http://127.0.0.1:18080/api/auth/me >/tmp/portfolio-session.json
+          node -e "const x=require('/tmp/portfolio-session.json'); if(x.user?.role!=='admin') process.exit(1)"
+          echo 'PASS: authenticated session accepted before container restart'
+          docker exec portfolio-api-ci node -e "const {DatabaseSync}=require('node:sqlite'); const d=new DatabaseSync('/var/data/portfolio.sqlite'); const u=d.prepare('SELECT password FROM users WHERE email=?').get('ci-admin@example.invalid'); if(!u || !u.password.startsWith(String.fromCharCode(36)+'argon2id'+String.fromCharCode(36))) process.exit(1); d.close()"
+          docker restart portfolio-api-ci >/dev/null
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/api/health >/tmp/portfolio-health-restart.json; then break; fi
+            sleep 2
+          done
+          node -e "const h=require('/tmp/portfolio-health-restart.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
+          curl --fail --silent --show-error -H "Cookie: $session_cookie" http://127.0.0.1:18080/api/auth/me >/tmp/portfolio-session-restart.json
+          node -e "const x=require('/tmp/portfolio-session-restart.json'); if(x.user?.role!=='admin') process.exit(1)"
+          echo 'PASS: authenticated session survived container restart'
+          docker exec portfolio-api-ci node -e "const {DatabaseSync}=require('node:sqlite'); const d=new DatabaseSync('/var/data/portfolio.sqlite'); const u=d.prepare('SELECT password FROM users WHERE email=?').get('ci-admin@example.invalid'); if(!u || !u.password.startsWith(String.fromCharCode(36)+'argon2id'+String.fromCharCode(36))) process.exit(1); d.close()"
+          echo 'PASS: API starts with HTTPS settings; Argon2id administrator login issues a Secure HttpOnly SameSite=Lax cookie; session and SQLite data survive container restart on mounted volume.'

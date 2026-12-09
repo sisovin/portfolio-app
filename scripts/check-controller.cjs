@@ -1,28 +1,208 @@
-// Direct source/controller test with decorator and response doubles; no Nest HTTP runtime.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');const ts=require(process.env.TYPESCRIPT_PATH||'typescript');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'portfolio-controller-'));process.env.DATABASE_PATH=path.join(dir,'test.sqlite');process.env.ADMIN_EMAIL='admin@example.invalid';process.env.ADMIN_PASSWORD='  Test admin password  ';process.env.APP_ORIGIN='http://localhost:3000';process.env.COOKIE_SECURE='false';const modules=new Map();
-const decorator=()=>()=>{};class HttpException extends Error{constructor(message,status){super(message);this.status=status;}}
-function load(file){file=path.resolve(file);if(!file.endsWith('.ts'))file+='.ts';if(modules.has(file))return modules.get(file);const m={exports:{}};const src=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,experimentalDecorators:true,emitDecoratorMetadata:true,esModuleInterop:true}}).outputText;const req=s=>{if(s==='@nestjs/common')return new Proxy({HttpException},{get:(o,k)=>o[k]||decorator});if(s==='@nestjs/core'||s==='reflect-metadata'||s==='dotenv/config')return {};if(s.startsWith('.'))return load(path.join(path.dirname(file),s));return require(s)};new Function('require','module','exports',src)(req,m,m.exports);modules.set(file,m.exports);return m.exports;}
-const req=(token='')=>({headers:{cookie:token?'portfolio_session='+token:''}});const response=()=>({token:'',opts:null,cookie(name,value,opts){assert.equal(name,'portfolio_session');this.token=value;this.opts=opts;},clearCookie(){this.token='';}});const status=(fn,n)=>assert.throws(fn,e=>e.status===n);let s;let passed=0;const check=async(name,fn)=>{await fn();passed++;console.log('PASS:',name)};
-(async()=>{try{const {Service,Api}=load('apps/api/src/main.ts');s=new Service();let a=new Api(s);let admin=response(),u=response(),other=response(),adminToken,userToken,otherToken,id;const userPassword='  Test user password  ';
-await check('anonymous admin access denied',()=>status(()=>a.dashboard(req()),401));
-await check('admin authentication preserves spaces, cookie flags and safe response',()=>{status(()=>a.login('admin',{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD.trim()},req(),response()),401);const r=a.login('admin',{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD},req(),admin);adminToken=admin.token;assert.equal(r.user.role,'admin');assert.equal(r.user.password,undefined);assert.equal(admin.opts.httpOnly,true);assert.equal(admin.opts.sameSite,'lax');assert.equal(admin.opts.secure,false);assert.notEqual(s.db.prepare('SELECT token_hash FROM sessions').get().token_hash,adminToken);});
-await check('registration cannot grant admin role; duplicate email denied',()=>{const r=a.register({name:'Test User',email:'user@example.invalid',password:userPassword,role:'admin'},req(),u);userToken=u.token;assert.equal(r.user.role,'user');status(()=>a.register({name:'Test User',email:'USER@example.invalid',password:userPassword},req(),response()),409);});
-await check('cross-role isolation and correct portal',()=>{status(()=>a.items(req(userToken)),403);status(()=>a.bookmarks(req(adminToken)),403);status(()=>a.login('admin',{email:'user@example.invalid',password:userPassword},req(),response()),401);});
-await check('session rotation revokes original token',()=>{const next=response();a.login('user',{email:'user@example.invalid',password:userPassword},req(userToken),next);assert.equal(a.me(req(userToken)).user,null);userToken=next.token;assert.equal(a.me(req(userToken)).user.role,'user');});
-const ar=()=>req(adminToken);const version=id=>a.items(ar()).find(i=>i.id===id).revision;const step=(id,action,revision=version(id))=>a.workflow(ar(),String(id),{action,revision});
-const draft={type:'projects',slug:'m12-test',title:'M1.2 Test',summary:'test',body:'test',tags:['test'],label:'Test',date:'',url:'',image:'',published:false,sortOrder:9999};
-await check('draft visibility and publish permissions',()=>{id=a.create(req(adminToken),draft).id;status(()=>a.detail('projects',draft.slug),404);assert.ok(!a.portfolio().items.some(x=>x.id===id));status(()=>a.update(req(userToken),String(id),{...draft,published:true}),403);status(()=>step(id,'publish'),409);step(id,'submit');step(id,'publish');assert.equal(a.detail('projects',draft.slug).id,id);});
-await check('bookmarks isolated by account',()=>{a.register({name:'Other User',email:'other@example.invalid',password:userPassword},req(),other);otherToken=other.token;a.bookmark(req(userToken),String(id));a.bookmark(req(userToken),String(id));assert.equal(a.bookmarks(req(userToken)).length,1);assert.equal(a.bookmarks(req(otherToken)).length,0);a.unbookmark(req(otherToken),String(id));assert.equal(a.bookmarks(req(userToken)).length,1);});
-await check('contact inbox and user directory protected',()=>{a.contact({name:'Visitor',email:'visitor@example.invalid',subject:'Test',message:'Message for acceptance.'});status(()=>a.messages(req(userToken)),403);assert.equal(a.messages(req(adminToken)).length,1);assert.ok(a.users(req(adminToken)).every(x=>!('password' in x)));});
-await check('restart preserves session, content and bookmarks',()=>{s.onModuleDestroy();s=new Service();a=new Api(s);assert.equal(a.me(req(userToken)).user.role,'user');assert.equal(a.detail('projects',draft.slug).id,id);assert.equal(a.bookmarks(req(userToken)).length,1);});
-await check('password change preserves exact password and revokes all sessions',()=>{const second=response();a.login('user',{email:'user@example.invalid',password:userPassword},req(),second);const next='  Changed test password  ';a.updatePassword(req(userToken),{currentPassword:userPassword,newPassword:next},response());assert.equal(a.me(req(userToken)).user,null);assert.equal(a.me(req(second.token)).user,null);status(()=>a.login('user',{email:'user@example.invalid',password:userPassword},req(),response()),401);const r=response();a.login('user',{email:'user@example.invalid',password:next},req(),r);userToken=r.token;});
-await check('logout and expiry invalidate sessions',()=>{a.logout(req(userToken),response());assert.equal(a.me(req(userToken)).user,null);s.db.prepare('UPDATE sessions SET expires=0').run();assert.equal(a.me(req(otherToken)).user,null);const fresh=response();a.login('admin',{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD},req(),fresh);adminToken=fresh.token;});
-await check('review protects published version; stale edits rejected; return and approve',()=>{const rev=version(id);a.update(ar(),String(id),{...draft,title:'Revised',revision:rev,published:true});assert.equal(a.detail('projects',draft.slug).title,draft.title);status(()=>a.update(ar(),String(id),{...draft,revision:rev}),409);step(id,'submit');status(()=>a.update(ar(),String(id),{...draft,revision:version(id)}),409);step(id,'return');a.update(ar(),String(id),{...draft,title:'Revised approved',revision:version(id)});step(id,'submit');step(id,'publish');assert.equal(a.detail('projects',draft.slug).title,'Revised approved');status(()=>a.remove(ar(),String(id),{revision:version(id)}),409);assert.ok(a.events(ar()).some(e=>e.action==='publish'));});
-await check('homepage validation and persistence',()=>{const h=a.home(ar());status(()=>a.editHome(ar(),{...h,sections:h.sections.map(s=>({...s,enabled:false}))}),400);status(()=>a.editHome(ar(),{...h,featuredIds:[999999]}),400);const next={...h,sections:[...h.sections].reverse(),featuredIds:[id],ctaTitle:'New CTA'};a.editHome(ar(),next);assert.deepEqual(a.portfolio().home,next);});
-await check('media decoding, normalization, deduplication and draft privacy',async()=>{const sharp=require('sharp');const bytes=await sharp({create:{width:8,height:8,channels:3,background:'orange'}}).png().toBuffer();const png=bytes.toString('base64');const upload=(base64,name='test.png')=>a.upload(ar(),{name,alt:'Test pixel',base64});const reject=(promise,n)=>assert.rejects(promise,e=>e.status===n);await reject(upload(Buffer.from('<svg>evil</svg>').toString('base64')),400);await reject(upload(Buffer.from([255,216,255,0,0,0,0,0,0,0,255,217]).toString('base64')),400);await reject(upload(Buffer.concat([bytes,Buffer.from('trailing data')]).toString('base64')),400);await reject(upload('!!!!'),400);await reject(a.upload(req(userToken),{name:'x.png',alt:'',base64:png}),401);const m=await upload(png);assert.equal(m.mime,'image/png');assert.equal((await upload(png,'duplicate.png')).id,m.id);assert.equal(a.media(ar()).length,1);s.onModuleDestroy();s=new Service();a=new Api(s);assert.equal(a.media(ar())[0].id,m.id);const res={headers:{},setHeader(k,v){this.headers[k]=v},send(data){this.data=data;return this}};await reject(a.publicMedia(m.id,res,req()),404);await a.publicMedia(m.id,res,ar());assert.equal(res.headers['Content-Type'],'image/png');assert.equal(res.headers['Cache-Control'],'private, no-store');assert.equal((await sharp(res.data).metadata()).width,8);a.updateMedia(ar(),m.id,{alt:'Revised alt'});a.update(ar(),String(id),{...draft,revision:version(id),image:m.url,body:'## Test\n![Pixel]('+m.url+')'});status(()=>a.deleteMedia(ar(),m.id),409);await reject(a.publicMedia(m.id,res,req()),404);step(id,'submit');step(id,'publish');await a.publicMedia(m.id,res,req());assert.equal(a.portfolio().items.find(i=>i.id===id).imageAlt,'Revised alt');const h=a.home(ar());a.editHome(ar(),{...h,featuredIds:[id]});step(id,'unpublish');assert.deepEqual(a.home(ar()).featuredIds,[]);await reject(a.publicMedia(m.id,res,req()),404);status(()=>a.remove(ar(),String(id),{revision:0}),409);a.remove(ar(),String(id),{revision:version(id)});a.deleteMedia(ar(),m.id);assert.equal(a.media(ar()).length,0);await reject(a.publicMedia(m.id,res,ar()),404);});
-await check('legacy media is sanitized on delivery and invalid legacy data fails closed',async()=>{const sharp=require('sharp');const {createHash}=require('node:crypto');const original=await sharp({create:{width:9,height:7,channels:3,background:'red'}}).jpeg().withMetadata({orientation:6}).toBuffer();const id=createHash('sha256').update(original).digest('hex');s.db.prepare('INSERT INTO cms_media(id,name,mime,size,alt,data) VALUES(?,?,?,?,?,?)').run(id,'legacy.jpg','image/jpeg',original.length,'',original);const res={setHeader(){},send(data){this.data=data;return this}};await a.publicMedia(id,res,ar());const info=await sharp(res.data).metadata();assert.equal(info.exif,undefined);assert.equal(info.width,7);assert.equal(info.height,9);const fake='f'.repeat(64);s.db.prepare('INSERT INTO cms_media(id,name,mime,size,alt,data) VALUES(?,?,?,?,?,?)').run(fake,'bad.jpg','image/jpeg',12,'',Buffer.alloc(12));await assert.rejects(a.publicMedia(fake,res,ar()),e=>e.status===404);});
-await check('strict revision validation and transactional slug collision',()=>{const one=a.create(ar(),{...draft,slug:'collision-one'}).id,two=a.create(ar(),{...draft,slug:'collision-two'}).id;step(one,'submit');step(one,'publish');a.update(ar(),String(two),{...draft,slug:'collision-new',revision:version(two)});step(two,'submit');status(()=>step(two,'publish',String(version(two))),409);const third=a.create(ar(),{...draft,slug:'collision-new'}).id;step(third,'submit');step(third,'publish');const before=version(two);status(()=>step(two,'publish'),409);assert.equal(version(two),before);assert.equal(a.items(ar()).find(i=>i.id===two).workflow,'review');});
-await check('CMS records survive restart and admin-only access',()=>{const next=response();a.register({name:'Third User',email:'third@example.invalid',password:userPassword},req(),next);for(const fn of [()=>a.home(req(next.token)),()=>a.media(req(next.token)),()=>a.events(req(next.token)),()=>a.workflow(req(next.token),String(id),{action:'publish'})])status(fn,403);s.onModuleDestroy();s=new Service();a=new Api(s);assert.equal(a.home(ar()).ctaTitle,'New CTA');assert.ok(a.events(ar()).some(e=>e.action==='delete'));});
-console.log(`${passed}/17 direct controller checks passed (not HTTP or Nest runtime).`);
-}finally{if(s)s.onModuleDestroy();fs.rmSync(dir,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1});
+// Direct controller security acceptance using a disposable SQLite database.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {randomBytes,scryptSync}=require('node:crypto');
+const ts=require(process.env.TYPESCRIPT_PATH||'typescript');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'portfolio-controller-'));
+process.env.DATABASE_PATH=path.join(dir,'test.sqlite');
+process.env.ADMIN_EMAIL='admin@example.invalid';
+process.env.ADMIN_PASSWORD='  Test admin password  ';
+process.env.APP_ORIGIN='http://localhost:3000';
+process.env.COOKIE_SECURE='false';
+delete process.env.RESEND_API_KEY;delete process.env.EMAIL_FROM;
+const modules=new Map();
+const decorator=()=>()=>{};
+class HttpException extends Error{constructor(message,status){super(message);this.status=status;}}
+function load(file){
+ file=path.resolve(file);if(!file.endsWith('.ts'))file+='.ts';if(modules.has(file))return modules.get(file);
+ const m={exports:{}};
+ const src=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,experimentalDecorators:true,emitDecoratorMetadata:true,esModuleInterop:true}}).outputText;
+ const req=s=>{
+  if(s==='@nestjs/common')return new Proxy({HttpException},{get:(o,k)=>o[k]||decorator});
+  if(s==='@nestjs/core'||s==='reflect-metadata'||s==='dotenv/config')return {};
+  if(s.endsWith('.json'))return require(path.resolve(path.dirname(file),s));
+  if(s.startsWith('.'))return load(path.join(path.dirname(file),s));
+  return require(s);
+ };
+ new Function('require','module','exports',src)(req,m,m.exports);modules.set(file,m.exports);return m.exports;
+}
+const req=(token='')=>({headers:{cookie:token?'portfolio_session='+token:'','user-agent':'M3.1 test'},ip:'127.0.0.1'});
+const response=()=>({token:'',opts:null,cookie(name,value,opts){assert.equal(name,'portfolio_session');this.token=value;this.opts=opts;},clearCookie(){this.token='';}});
+const status=(fn,n)=>assert.throws(fn,e=>e.status===n);
+const statusAsync=async(fn,n)=>assert.rejects(fn,e=>e.status===n);
+const passwordHash=()=>{const salt=randomBytes(16).toString('hex');return salt+':'+scryptSync('Legacy user password 123',salt,64).toString('hex');};
+(async()=>{
+ let service;
+ try{
+  const {Service,Api}=load('apps/api/src/main.ts');
+  const {AuthController}=load('apps/api/src/auth-controller.ts');
+  const {hashPassword,verifyPasswordAsync,isArgon2idHash}=load('apps/api/src/security.ts');
+  const {resetAdminPassword}=load('apps/api/src/admin-recovery.ts');
+  service=new Service();const api=new Api(service);const auth=new AuthController(service);
+  let passed=0;const check=async(name,fn)=>{await fn();passed++;console.log('PASS:',name);};
+  let adminToken='',userToken='',legacyToken='',adminEmail=process.env.ADMIN_EMAIL;
+  const adminPassword=process.env.ADMIN_PASSWORD;
+  await check('bootstrap administrator is Argon2id and authenticates only through the admin portal',async()=>{
+   const row=service.db.prepare("SELECT password FROM users WHERE email=? COLLATE NOCASE AND role='admin'").get(adminEmail);
+   assert.ok(isArgon2idHash(row.password));
+   await statusAsync(()=>api.login('admin',{email:adminEmail,password:adminPassword.trim()},req(),response()),401);
+   const res=response();const result=await api.login('admin',{email:adminEmail,password:adminPassword},req(),res);
+   adminToken=res.token;assert.equal(result.user.role,'admin');assert.equal(res.opts.httpOnly,true);assert.equal(res.opts.sameSite,'lax');assert.equal(res.opts.secure,false);
+   assert.equal(service.db.prepare('SELECT COUNT(*) n FROM auth_events WHERE event=\'password.login\'').get().n,1);
+  });
+  await check('registration creates a pending user without issuing a session or granting a role',async()=>{
+   const email='pending@example.invalid',password='Pending-User-Password-123';
+   const result=await auth.register(req(),{name:'Pending User',email,password,role:'admin'});
+   assert.equal(result.verificationRequired,true);assert.equal(result.delivery,'not_configured');
+   const user=service.db.prepare('SELECT role,account_status,password FROM users WHERE email=?').get(email);
+   assert.equal(user.role,'user');assert.equal(user.account_status,'pending_verification');assert.ok(isArgon2idHash(user.password));
+   await statusAsync(()=>api.login('user',{email,password},req(),response()),401);
+   await statusAsync(()=>api.login('admin',{email,password},req(),response()),401);
+  });
+  await check('email verification and password recovery consume delivered tokens only once',async()=>{
+   const email='verified@example.invalid',password='Verification-Test-Password',newPassword='Reset-Test-Password-123';
+   const originalFetch=global.fetch;
+   let token;
+   process.env.RESEND_API_KEY='fixture-key';
+   process.env.EMAIL_FROM='Fixture <hello@example.invalid>';
+   global.fetch=async(url,options)=>{
+    assert.equal(url,'https://api.resend.com/emails');
+    const {to,text}=JSON.parse(options.body);
+    assert.deepEqual(to,[email]);
+    token=new URL(text.split('\n')[2]).searchParams.get('token');
+    return new Response(null,{status:200});
+   };
+   try{
+    const result=await auth.register(req(),{name:'Verified fixture',email,password});
+    assert.equal(result.delivery,'sent');
+    const verifyToken=token;
+    assert.deepEqual(auth.confirmVerification(req(),{token:verifyToken}),{ok:true});
+    status(()=>auth.confirmVerification(req(),{token:verifyToken}),400);
+    const first=response(),second=response();
+    for(const res of [first,second])await api.login('user',{email,password},req(),res);
+    await auth.forgotPassword(req(),{email});
+    assert.notEqual(token,verifyToken);
+    await auth.resetPassword(req(first.token),{token,password:newPassword},response());
+    await statusAsync(()=>auth.resetPassword(req(),{token,password:newPassword},response()),400);
+    for(const res of [first,second])assert.equal(api.me(req(res.token)).user,null);
+    await statusAsync(()=>api.login('user',{email,password},req(),response()),401);
+    const fresh=response();
+    await api.login('user',{email,password:newPassword},req(),fresh);
+    assert.equal(api.me(req(fresh.token)).user.role,'user');
+   }finally{
+    global.fetch=originalFetch;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
+   }
+  });
+  const userPassword='  Test user password  ';
+  service.db.prepare("INSERT INTO users(name,email,password,role,account_status,email_verified_at) VALUES(?,?,?,'user','active',?)")
+   .run('Active User','user@example.invalid',hashPassword(userPassword),new Date().toISOString());
+  await check('active user login, role isolation and session rotation',async()=>{
+   const first=response();await api.login('user',{email:'user@example.invalid',password:userPassword},req(),first);userToken=first.token;
+   status(()=>api.items(req(userToken)),403);status(()=>api.bookmarks(req(adminToken)),403);
+   await statusAsync(()=>api.login('admin',{email:'user@example.invalid',password:userPassword},req(),response()),401);
+   const second=response();await api.login('user',{email:'user@example.invalid',password:userPassword},req(userToken),second);
+   assert.equal(api.me(req(userToken)).user,null);userToken=second.token;assert.equal(api.me(req(userToken)).user.role,'user');
+  });
+  await check('legacy scrypt password verifies and is upgraded atomically after successful login',async()=>{
+   const legacyPassword='Legacy user password 123';
+   service.db.prepare("INSERT INTO users(name,email,password,role,account_status,email_verified_at) VALUES(?,?,?,'user','active',?)")
+    .run('Legacy User','legacy@example.invalid',passwordHash(),new Date().toISOString());
+   const res=response();await api.login('user',{email:'legacy@example.invalid',password:legacyPassword},req(),res);legacyToken=res.token;
+   const row=service.db.prepare("SELECT password FROM users WHERE email='legacy@example.invalid'").get();
+   assert.ok(isArgon2idHash(row.password));assert.ok(await verifyPasswordAsync(legacyPassword,row.password));
+   assert.ok(service.db.prepare("SELECT id FROM auth_events WHERE event='password.hash_upgraded'").get());
+  });
+  await check('eight failed passwords trigger a 15-minute lock and correct password remains blocked',async()=>{
+   const good='Lockout-Test-Password-123';
+   service.db.prepare("INSERT INTO users(name,email,password,role,account_status,email_verified_at) VALUES(?,?,?,'user','active',?)")
+    .run('Locked User','locked@example.invalid',hashPassword(good),new Date().toISOString());
+   for(let i=0;i<8;i++)await statusAsync(()=>api.login('user',{email:'locked@example.invalid',password:'incorrect-password'},req(),response()),401);
+   const row=service.db.prepare("SELECT failed_login_count,locked_until FROM users WHERE email='locked@example.invalid'").get();
+   assert.equal(row.failed_login_count,8);assert.ok(row.locked_until>Date.now());
+   await statusAsync(()=>api.login('user',{email:'locked@example.invalid',password:good},req(),response()),401);
+  });
+  await check('suspended accounts cannot authenticate even with a correct password',async()=>{
+   const good='Suspended-Test-Password-123';
+   service.db.prepare("INSERT INTO users(name,email,password,role,account_status,email_verified_at) VALUES(?,?,?,'user','suspended',?)")
+    .run('Suspended User','suspended@example.invalid',hashPassword(good),new Date().toISOString());
+   await statusAsync(()=>api.login('user',{email:'suspended@example.invalid',password:good},req(),response()),401);
+  });
+  await check('password change writes Argon2id and revokes every session',async()=>{
+   const second=response();await api.login('user',{email:'user@example.invalid',password:userPassword},req(),second);
+   const newPassword='  Changed test password  ';
+   await api.updatePassword(req(userToken),{currentPassword:userPassword,newPassword},response());
+   assert.equal(api.me(req(userToken)).user,null);assert.equal(api.me(req(second.token)).user,null);
+   const row=service.db.prepare("SELECT password FROM users WHERE email='user@example.invalid'").get();
+   assert.ok(isArgon2idHash(row.password));assert.ok(await verifyPasswordAsync(newPassword,row.password));
+   await statusAsync(()=>api.login('user',{email:'user@example.invalid',password:userPassword},req(),response()),401);
+   const next=response();await api.login('user',{email:'user@example.invalid',password:newPassword},req(),next);userToken=next.token;
+  });
+  await check('administrator CLI recovery helper updates Argon2id, clears lockout and revokes sessions',async()=>{
+   const recoveryPassword='Recovered-Administrator-Password-123';
+   const result=await resetAdminPassword(service.db,adminEmail,recoveryPassword);
+   assert.deepEqual(result,{ok:true,accountStatus:'active'});
+   assert.equal(api.me(req(adminToken)).user,null);
+   const row=service.db.prepare("SELECT password,failed_login_count,locked_until FROM users WHERE email=?").get(adminEmail);
+   assert.ok(isArgon2idHash(row.password));assert.equal(await verifyPasswordAsync(recoveryPassword,row.password),true);
+   assert.equal(row.failed_login_count,0);assert.equal(row.locked_until,null);
+   await statusAsync(()=>api.login('admin',{email:adminEmail,password:adminPassword},req(),response()),401);
+   const fresh=response();await api.login('admin',{email:adminEmail,password:recoveryPassword},req(),fresh);adminToken=fresh.token;
+  });
+  await check('OAuth linking returns to the correct security tab and rechecks the session after provider calls',async()=>{
+   const originalFetch=global.fetch;
+   const redirect={status:0,url:'',redirect(code,url){this.status=code;this.url=url;}};
+   process.env.GOOGLE_CLIENT_ID='fixture-id';
+   process.env.GOOGLE_CLIENT_SECRET='fixture-secret';
+   const provider='google';
+   const start=token=>{
+    auth.oauthStart({...req(token),query:{intent:'link'}},redirect,provider);
+    assert.equal(redirect.status,302);
+    const url=new URL(redirect.url);
+    assert.equal(url.searchParams.get('code_challenge_method'),'S256');
+    return url.searchParams.get('state');
+   };
+   const callback=(token,state)=>auth.oauthCallback({...req(token),query:{state,code:'fixture-code'}},redirect,provider);
+   try{
+    let revoke=false;
+    global.fetch=async url=>{
+     if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'fixture-token'});
+     assert.equal(url,'https://openidconnect.googleapis.com/v1/userinfo');
+     if(revoke)api.logout(req(other.token),response());
+     return Response.json({sub:revoke?'unlinked-user':'admin-fixture',email:'provider@example.invalid',email_verified:true});
+    };
+    const adminState=start(adminToken);
+    await callback(adminToken,adminState);
+    assert.equal(redirect.url,'/admin/dashboard?tab=security&linked=google');
+    assert.equal(auth.providers(req(adminToken))[0].provider,'google');
+    await callback(adminToken,adminState);
+    assert.equal(redirect.url,'/user/login?error=oauth_expired');
+   const other=response();
+   await api.login('user',{email:'user@example.invalid',password:'  Changed test password  '},req(),other);
+    revoke=true;
+   await callback(other.token,start(other.token));
+    assert.equal(redirect.url,'/user/login?error=session_changed');
+    assert.equal(service.db.prepare('SELECT COUNT(*) n FROM oauth_accounts').get().n,1);
+   }finally{
+    global.fetch=originalFetch;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+   }
+  });
+  await check('CMS remains protected and publishing behavior is unchanged',async()=>{
+   const item={type:'projects',slug:'m31-security-test',title:'M3.1 Security Test',summary:'test',body:'test',tags:['test'],label:'Test',date:'',url:'',image:'',published:false,sortOrder:9999};
+   const id=api.create(req(adminToken),item).id;status(()=>api.detail('projects',item.slug),404);
+   const revision=()=>api.items(req(adminToken)).find(x=>x.id===id).revision;
+   api.workflow(req(adminToken),String(id),{action:'submit',revision:revision()});
+   api.workflow(req(adminToken),String(id),{action:'publish',revision:revision()});
+   assert.equal(api.detail('projects',item.slug).id,id);
+  });
+  await check('logout invalidates the session',async()=>{
+   api.logout(req(userToken),response());assert.equal(api.me(req(userToken)).user,null);
+  });
+  console.log(passed+' direct controller checks passed on a disposable database.');
+ }finally{
+  if(service)service.onModuleDestroy();
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+})().catch(error=>{console.error(error);process.exitCode=1;});

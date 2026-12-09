@@ -1,6 +1,6 @@
 {
   "name": "@portfolio/api",
-  "version": "0.2.1",
+  "version": "0.3.3",
   "private": true,
   "scripts": {
     "dev": "npm run build && concurrently -k \"tsc -w -p tsconfig.json\" \"node --watch dist/main.js\"",
@@ -16,7 +16,8 @@
     "dotenv": "^16.5.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "@node-rs/argon2": "2.2.2"
   },
   "devDependencies": {
     "@types/express": "^5.0.1",

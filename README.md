@@ -1,6 +1,6 @@
-# Personal Portfolio M2.1 v0.2.1
+# Personal Portfolio v0.3.3
 
-**Hardened development candidate; operational acceptance pending.** Retains Next.js, TypeScript, Tailwind CSS, NestJS, SQLite, the warm stone/orange reference UI, public pages and admin/user dashboards. No new business features. Previous M1.2 and M2 documentation is retained as M1.2-BASELINE.md, M2-BASELINE.md and M2-README.md (historical, not current behavior).
+**M3.3 release candidate.** The portfolio uses Next.js, TypeScript, Tailwind CSS, NestJS and SQLite. See [M3.3 validation](M3.3-VALIDATION.md) for the consolidated changes, evidence and release signoff.
 
 ## Setup on Windows 11
 
@@ -20,15 +20,17 @@ Set your unique ADMIN_EMAIL and ADMIN_PASSWORD (12–128 characters); retain APP
 node -v
 npm -v
 npm ping
-npm install
+npm ci
 python -m pip install playwright
 python -m playwright install chromium
 powershell -ExecutionPolicy Bypass -File scripts/accept-local.ps1
 ```
 
-Keep the generated package-lock.json. Subsequent clean installations should use `npm ci`. Review all acceptance output. The runner uses isolated temporary data and ports 3100/4100; it performs dependency installation, typecheck, security/source/controller/rich-text/image/recovery checks, production build, HTTP smoke tests, backend restart, live Playwright and npm audit. The runner itself and live framework tests remain unexecuted in this environment. A successful runner is necessary but not sufficient: review visual parity and sign off M1.2/M2/M2.1.
+Keep the committed package-lock.json. The acceptance runner uses isolated temporary data and ports 3100/4100. It checks release versions, types, authentication, the CMS, the production build, live browser workflows, SQLite backup and recovery, and the dependency audit. Review visual parity and the outstanding operational acceptance gates before promoting the release.
 
-After acceptance, `npm run dev` starts the regular configured app. Public site http://localhost:3000; admin login /admin/login; admin dashboard /admin/dashboard; user login /user/login; user registration /user/register; user dashboard /user/dashboard; API health /api/health (version 0.2.1). Other visitor routes remain /about, /projects, /blog, /skills, /experiences and /contact.
+`npm run dev` starts the configured app at http://localhost:3000. The admin portal is at `/admin/login` and the user portal is at `/user/login`. Registration is at `/user/register` and requires email verification. The API health endpoint at `/api/health` reports the installed API package version.
+
+See [M3 authentication setup](M3-README.md) for transactional email and OAuth configuration, and [M3.1 recovery](M3.1-README.md) for recovering an existing administrator. See [cloud deployment](DEPLOYMENT.md) for Vercel, Render, persistent SQLite, health checks and rollback.
 
 ## CMS integrity and media policy
 
@@ -42,10 +44,11 @@ Stop frontend and API services before operator backup or restore. Use the actual
 
 ```powershell
 # Run from the new portfolio-app root; replace example paths with your actual paths.
-node scripts/backup-db.mjs "C:/Projects/old/apps/api/data/portfolio.sqlite" "C:/Backups/portfolio-before-m21.sqlite"
-node scripts/backup-db.mjs "C:/Backups/portfolio-before-m21.sqlite" "C:/Projects/new/apps/api/data/portfolio.sqlite"
+node scripts/backup-db.mjs "C:/Projects/old/apps/api/data/portfolio.sqlite" "C:/Backups/portfolio-before-m33.sqlite"
+node scripts/backup-db.mjs "C:/Backups/portfolio-before-m33.sqlite" "C:/Projects/new/apps/api/data/portfolio.sqlite"
+node scripts/verify-db-copy.mjs "C:/Projects/old/apps/api/data/portfolio.sqlite" "C:/Projects/new/apps/api/data/portfolio.sqlite"
 ```
 
-Copy configuration securely, point DATABASE_PATH to the new copy, then start the new API. M2.1 adds `cms_media.normalized` with default 0; old rows and URLs remain intact. Migration is idempotent under single-instance startup. Verify all existing accounts, published and pending entries, media, homepage, bookmarks, messages and sessions. Do not downgrade edited M2.1 data to older code. To roll back, stop services and restore the pre-upgrade backup to a NEW file; configure the old application to use that file. Changes after the snapshot will not be included. Rotate/revoke sessions as appropriate before resuming a recovered production database. The backup script verifies integrity and foreign-key checks, but cannot prove business completeness; inspect restored records before sign-off.
+Run the comparison before starting the restored API so both databases are at the same point in time. The comparison checks SQLite integrity, foreign keys, schema and row equality without printing row contents. Then point `DATABASE_PATH` to the new copy and start the API. Verify representative accounts, published and pending entries, media, homepage, bookmarks, messages and sessions through the application.
 
-See VALIDATION.md and evidence/m21-* for current executed checks, limitations, and mandatory acceptance gates. No external repository or deployment has been modified.
+For rollback, stop services and restore the pre-upgrade backup to a fresh file. Configure the previous application to use that file. The snapshot contains only changes committed by the time it was taken. Review which sessions should be revoked before resuming service.

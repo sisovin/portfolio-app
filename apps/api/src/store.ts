@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { hashPassword, validPassword, validEmail } from './security';
 import { migrateCms } from './cms';
+import { migrateAuth } from './auth';
 import { profileSeed, demoItems } from './seed';
 export function openStore(path:string, adminEmail?:string, adminPassword?:string){
  if(path!==':memory:')mkdirSync(dirname(path),{recursive:true});
@@ -16,6 +17,7 @@ export function openStore(path:string, adminEmail?:string, adminPassword?:string
  CREATE TABLE IF NOT EXISTS bookmarks(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,PRIMARY KEY(user_id,item_id));
  CREATE INDEX IF NOT EXISTS items_public_idx ON items(type,published,sort_order); CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires);`);
  migrateCms(db);
+ migrateAuth(db);
  if(!db.prepare('SELECT id FROM profile WHERE id=1').get()){
   db.exec('BEGIN');try{db.prepare('INSERT INTO profile(id,data) VALUES(1,?)').run(JSON.stringify(profileSeed));
   const insert=db.prepare('INSERT INTO items(type,slug,title,summary,body,tags,label,date,url,image,published,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
