@@ -30,7 +30,7 @@ Keep the committed package-lock.json. The acceptance runner uses isolated tempor
 
 `npm run dev` starts the configured app at http://localhost:3000. The admin portal is at `/admin/login` and the user portal is at `/user/login`. Registration is at `/user/register` and requires email verification. The API health endpoint at `/api/health` reports the installed API package version.
 
-See [M3 authentication setup](M3-README.md) for transactional email and OAuth configuration, and [M3.1 recovery](M3.1-README.md) for recovering an existing administrator.
+See [M3 authentication setup](M3-README.md) for transactional email and OAuth configuration, and [M3.1 recovery](M3.1-README.md) for recovering an existing administrator. See [cloud deployment](DEPLOYMENT.md) for Vercel, Render, persistent SQLite, health checks and rollback.
 
 ## CMS integrity and media policy
 
