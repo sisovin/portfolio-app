@@ -54,17 +54,18 @@ jobs:
             sleep 2
           done
           node -e "const h=require('/tmp/portfolio-health.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
+          echo 'PASS: production health endpoint'
           login_payload="$(node -e 'process.stdout.write(JSON.stringify({email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD}))')"
           curl --fail --silent --show-error -D /tmp/portfolio-login.headers -o /tmp/portfolio-login.json -H 'Origin: https://portfolio.example.invalid' -H 'Content-Type: application/json' --data "$login_payload" http://127.0.0.1:18080/api/auth/login/admin
+          echo 'PASS: admin login returned HTTP 200'
           node -e "const x=require('/tmp/portfolio-login.json'); if(x.user?.role!=='admin') process.exit(1)"
-          grep -qi 'HttpOnly' /tmp/portfolio-login.headers
-          grep -qi 'Secure' /tmp/portfolio-login.headers
-          grep -qi 'SameSite=Lax' /tmp/portfolio-login.headers
-          grep -qi 'Path=/' /tmp/portfolio-login.headers
-          session_cookie="$(grep -i '^set-cookie: portfolio_session=' /tmp/portfolio-login.headers | head -n1 | sed -E 's/^[^:]+:[[:space:]]*([^;]+).*/\\1/' | tr -d '\\r')"
+          echo 'PASS: admin role verified in login response'
+          node -e "const fs=require('node:fs'); const h=fs.readFileSync('/tmp/portfolio-login.headers','utf8'); const line=h.split(/\\r?\\n/).find(x=>/^set-cookie:/i.test(x)&&x.includes('portfolio_session=')); if(!line) throw Error('session Set-Cookie header missing'); for(const flag of ['HttpOnly','Secure','SameSite=Lax','Path=/']) if(!line.includes(flag)) throw Error('missing cookie flag: '+flag);"
+          session_cookie="$(awk 'tolower($1)==\"set-cookie:\" {print $2; exit}' /tmp/portfolio-login.headers | cut -d';' -f1 | tr -d '\\r')"
           test -n "$session_cookie"
           curl --fail --silent --show-error -H "Cookie: $session_cookie" http://127.0.0.1:18080/api/auth/me >/tmp/portfolio-session.json
           node -e "const x=require('/tmp/portfolio-session.json'); if(x.user?.role!=='admin') process.exit(1)"
+          echo 'PASS: authenticated session accepted before container restart'
           docker exec portfolio-api-ci node -e "const {DatabaseSync}=require('node:sqlite'); const d=new DatabaseSync('/var/data/portfolio.sqlite'); const u=d.prepare('SELECT password FROM users WHERE email=?').get('ci-admin@example.invalid'); if(!u || !u.password.startsWith(String.fromCharCode(36)+'argon2id'+String.fromCharCode(36))) process.exit(1); d.close()"
           docker restart portfolio-api-ci >/dev/null
           for attempt in $(seq 1 30); do
@@ -74,5 +75,6 @@ jobs:
           node -e "const h=require('/tmp/portfolio-health-restart.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
           curl --fail --silent --show-error -H "Cookie: $session_cookie" http://127.0.0.1:18080/api/auth/me >/tmp/portfolio-session-restart.json
           node -e "const x=require('/tmp/portfolio-session-restart.json'); if(x.user?.role!=='admin') process.exit(1)"
+          echo 'PASS: authenticated session survived container restart'
           docker exec portfolio-api-ci node -e "const {DatabaseSync}=require('node:sqlite'); const d=new DatabaseSync('/var/data/portfolio.sqlite'); const u=d.prepare('SELECT password FROM users WHERE email=?').get('ci-admin@example.invalid'); if(!u || !u.password.startsWith(String.fromCharCode(36)+'argon2id'+String.fromCharCode(36))) process.exit(1); d.close()"
           echo 'PASS: API starts with HTTPS settings; Argon2id administrator login issues a Secure HttpOnly SameSite=Lax cookie; session and SQLite data survive container restart on mounted volume.'
