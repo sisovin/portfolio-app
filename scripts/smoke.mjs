@@ -65,6 +65,9 @@ try{
  await transition(projectId,'publish',409); // review approval cannot be skipped
  await transition(projectId,'submit');
  const inReview=(await adminItems()).find(x=>x.id===projectId);assert.equal(inReview.workflow,'review');
+ await transition(projectId,'return');
+ assert.equal((await adminItems()).find(x=>x.id===projectId).workflow,'draft');
+ await transition(projectId,'submit');
  await transition(projectId,'publish');
  let published=(await req('/public/items/projects/'+projectSlug)).data;
  assert.equal(published.title,project.title);assert.equal(published.image,media.url);
