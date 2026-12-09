@@ -125,7 +125,7 @@ try{
  assert.ok(!(await req('/me/bookmarks',{session:user})).data.some(x=>x.id===projectId));
  await req('/public/contact',{method:'POST',body:{name:'CMS Smoke',email:'cms-smoke@example.invalid',subject:'CMS Smoke '+suffix,message:'Temporary integration acceptance message.'},expected:201});
  assert.ok((await req('/admin/messages',{session:admin})).data.some(x=>x.subject==='CMS Smoke '+suffix));
- await req('/admin/items',{session:admin,origin:'https://untrusted.example',expected:403});
+ await req('/admin/items',{method:'POST',body:project,session:admin,origin:'https://untrusted.example',expected:403});
  await req('/auth/logout',{method:'POST',session:user,expected:201});
  await req('/auth/logout',{method:'POST',session:admin,expected:201});
  assert.equal((await req('/auth/me')).data.user,null);
