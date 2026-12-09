@@ -4,12 +4,13 @@ import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 
 const base=process.env.SMOKE_BASE;
+const origin=process.env.SMOKE_ORIGIN||base;
 assert.match(base||'',/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/);
 assert.equal(process.env.SMOKE_ALLOW_WRITE,'yes');
 const db=new DatabaseSync(process.env.DATABASE_PATH,{readOnly:true});
 let cookie='';
 try{
- const login=await fetch(base+'/api/auth/login/admin',{method:'POST',headers:{'Content-Type':'application/json',Origin:base},body:JSON.stringify({email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD})});
+ const login=await fetch(base+'/api/auth/login/admin',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify({email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD})});
  assert.equal(login.status,201);cookie=login.headers.get('set-cookie')?.split(';')[0]||'';assert.ok(cookie);
  const admin=async(path)=>{const r=await fetch(base+'/api'+path,{headers:{Cookie:cookie}});assert.equal(r.status,200,path);return r.json();};
  const userRows=await admin('/admin/users');assert.ok(userRows.some(x=>x.email.startsWith('cms-smoke-user-')),'smoke user did not survive database restore');
