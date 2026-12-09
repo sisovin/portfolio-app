@@ -33,7 +33,7 @@ if (!$runtime) {
 }
 $node = $runtime.Executable
 Write-Host "Using Node.js $($runtime.ReportedVersion) at $node"
-$vars=@('PATH','PORT','HOST','APP_ORIGIN','DATABASE_PATH','ADMIN_EMAIL','ADMIN_PASSWORD','AUTH_AUDIT_SALT','COOKIE_SECURE','API_ORIGIN','SMOKE_BASE','SMOKE_ALLOW_WRITE','ACCEPTANCE_EVIDENCE','DOTENV_CONFIG_PATH','RESEND_API_KEY','EMAIL_FROM')
+$vars=@('PATH','PORT','HOST','APP_ORIGIN','DATABASE_PATH','ADMIN_EMAIL','ADMIN_PASSWORD','AUTH_AUDIT_SALT','COOKIE_SECURE','API_ORIGIN','SMOKE_BASE','SMOKE_ORIGIN','SMOKE_ALLOW_WRITE','ACCEPTANCE_EVIDENCE','DOTENV_CONFIG_PATH','RESEND_API_KEY','EMAIL_FROM')
 $old=@{}; foreach($key in $vars){$old[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
 $api=$null;$web=$null;$tmp=Join-Path ([IO.Path]::GetTempPath()) ('portfolio-accept-'+[guid]::NewGuid().ToString('N'))
 $logs=Join-Path (Get-Location).Path ('evidence/live-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
