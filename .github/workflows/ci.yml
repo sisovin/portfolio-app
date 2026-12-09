@@ -19,6 +19,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/check-version.mjs
+      - run: node scripts/check-deployment-config.mjs
       - run: npm run typecheck
       - run: node --check scripts/reset-admin-password.cjs
       - run: node --check scripts/smoke.mjs
@@ -26,3 +27,44 @@ jobs:
       - run: node scripts/check-controller.cjs
       - run: node scripts/check-recovery.cjs
       - run: npm run build
+
+  container-acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production API image
+        run: docker build --pull --file apps/api/Dockerfile --tag portfolio-api:ci .
+      - name: Verify HTTPS startup, health, Argon2id bootstrap and SQLite persistence
+        shell: bash
+        env:
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: Ci-Only-Password-9482!NeverReuse
+          AUTH_AUDIT_SALT: ci-only-audit-salt-0123456789abcdef0123456789abcdef
+        run: |
+          set -euo pipefail
+          data_dir="$(mktemp -d)"
+          cleanup() { docker logs portfolio-api-ci 2>/dev/null || true; docker rm -f portfolio-api-ci >/dev/null 2>&1 || true; rm -rf "$data_dir"; }
+          trap cleanup EXIT
+          docker run -d --name portfolio-api-ci \\
+            --mount "type=bind,src=$data_dir,dst=/var/data" \\
+            -p 127.0.0.1:18080:10000 \\
+            -e NODE_ENV=production -e HOST=0.0.0.0 -e PORT=10000 \\
+            -e DATABASE_PATH=/var/data/portfolio.sqlite \\
+            -e APP_ORIGIN=https://portfolio.example.invalid -e COOKIE_SECURE=true \\
+            -e AUTH_AUDIT_SALT="$AUTH_AUDIT_SALT" \\
+            -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PASSWORD="$ADMIN_PASSWORD" \\
+            portfolio-api:ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/api/health >/tmp/portfolio-health.json; then break; fi
+            sleep 2
+          done
+          node -e "const h=require('/tmp/portfolio-health.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
+          docker exec portfolio-api-ci node -e "const {DatabaseSync}=require('node:sqlite'); const d=new DatabaseSync('/var/data/portfolio.sqlite'); const u=d.prepare('SELECT password FROM users WHERE email=?').get('ci-admin@example.invalid'); if(!u || !u.password.startsWith('$argon2id$')) process.exit(1); d.close()"
+          docker restart portfolio-api-ci >/dev/null
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/api/health >/tmp/portfolio-health-restart.json; then break; fi
+            sleep 2
+          done
+          node -e "const h=require('/tmp/portfolio-health-restart.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
+          docker exec portfolio-api-ci node -e "const {DatabaseSync}=require('node:sqlite'); const d=new DatabaseSync('/var/data/portfolio.sqlite'); const u=d.prepare('SELECT password FROM users WHERE email=?').get('ci-admin@example.invalid'); if(!u || !u.password.startsWith('$argon2id$')) process.exit(1); d.close()"
+          echo 'PASS: API image starts with production HTTPS settings; health reports v0.3.3; Argon2id administrator record survives container restart on mounted volume.'
