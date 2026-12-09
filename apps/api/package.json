@@ -1,6 +1,6 @@
 {
   "name": "@portfolio/api",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "scripts": {
     "dev": "npm run build && concurrently -k \"tsc -w -p tsconfig.json\" \"node --watch dist/main.js\"",

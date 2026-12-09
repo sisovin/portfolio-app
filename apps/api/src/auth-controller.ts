@@ -66,6 +66,9 @@ export class AuthController {
       .run(createOpaqueToken().slice(0,32), userId, purpose, hashOpaqueToken(token), now + 30*60*1000, now);
     return token;
   }
+  private isNonProduction() {
+    return (process.env.NODE_ENV || 'development') !== 'production';
+  }
 
   @Post('register')
   async register(@Req() req: Request, @Body() body: Record<string, unknown>) {
@@ -83,7 +86,16 @@ export class AuthController {
     try {
       const sent = await this.deliver(email, 'Verify your portfolio account', url, 'verify_email');
       this.audit(req, 'account.registered', id, id, { delivery: sent ? 'sent' : 'not_configured' });
-      return { ok: true, verificationRequired: true, delivery: sent ? 'sent' : 'not_configured', message: 'Your account is pending email verification. Check your inbox to activate it.' };
+      if (sent) {
+        return { ok: true, verificationRequired: true, delivery: 'sent', message: 'Your account is pending email verification. Check your inbox to activate it.' };
+      }
+      return {
+        ok: true,
+        verificationRequired: true,
+        delivery: 'not_configured',
+        message: 'Your account was created, but transactional email is not configured on this server.',
+        ...(this.isNonProduction() ? { verifyUrl: url } : {})
+      };
     } catch {
       this.audit(req, 'account.registration_email_failed', id, id);
       return { ok: true, verificationRequired: true, delivery: 'failed', message: 'Your account was created, but verification email delivery failed. Contact the administrator.' };
@@ -98,10 +110,21 @@ export class AuthController {
     if (user) {
       const token = this.createToken(user.id, 'verify_email');
       const url = this.origin() + '/auth/verify-email?token=' + encodeURIComponent(token);
-      try { await this.deliver(user.email, 'Verify your portfolio account', url, 'verify_email'); this.audit(req, 'email_verification.resent', user.id); }
+      try {
+        const sent = await this.deliver(user.email, 'Verify your portfolio account', url, 'verify_email');
+        this.audit(req, sent ? 'email_verification.resent' : 'email_verification.not_configured', user.id);
+        if (!sent) {
+          return {
+            ok: true,
+            delivery: 'not_configured',
+            message: 'Transactional email is not configured on this server.',
+            ...(this.isNonProduction() ? { verifyUrl: url } : {})
+          };
+        }
+      }
       catch { this.audit(req, 'email_verification.resend_failed', user.id); return fail(503, 'Verification email could not be delivered.'); }
     }
-    return { ok: true, message: 'If the account is pending verification, a new link has been sent.' };
+    return { ok: true, delivery: 'sent', message: 'If the account is pending verification, a new link has been sent.' };
   }
 
   @Post('verify-email/request')

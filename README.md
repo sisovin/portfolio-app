@@ -1,6 +1,6 @@
-# Personal Portfolio M3.5 v0.3.5
+# Personal Portfolio M3.6 v0.3.6
 
-**Hardened development candidate; operational acceptance pending.** Retains Next.js, TypeScript, Tailwind CSS, NestJS, SQLite, the warm stone/orange reference UI, public pages and admin/user dashboards. M3.5 adds advanced CMS functional acceptance for rich-text editing, media library/image security, publishing workflow integrity and dynamic homepage configuration. Previous M1.2 and M2 documentation is retained as M1.2-BASELINE.md, M2-BASELINE.md and M2-README.md (historical, not current behavior).
+**Hardened development candidate; operational acceptance pending.** Retains Next.js, TypeScript, Tailwind CSS, NestJS, SQLite, the warm stone/orange reference UI, public pages and admin/user dashboards. M3.6 focuses on admin/user dashboard acceptance, RBAC/navigation integrity, account/profile management coverage and responsive/auth regression checks, while preserving M3.5 CMS and media hardening. Previous M1.2 and M2 documentation is retained as M1.2-BASELINE.md, M2-BASELINE.md and M2-README.md (historical, not current behavior).
 
 ## Setup on Windows 11
 
@@ -28,7 +28,8 @@ powershell -ExecutionPolicy Bypass -File scripts/accept-local.ps1
 
 Keep the generated package-lock.json. Subsequent clean installations should use `npm ci`. Review all acceptance output. The runner uses isolated temporary data and ports 3100/4100; it performs dependency installation, typecheck, security/source/controller/rich-text/image/recovery checks, production build, HTTP smoke tests, backend restart, live Playwright and npm audit. The runner itself and live framework tests remain unexecuted in this environment. A successful runner is necessary but not sufficient: review visual parity and sign off M1.2/M2/M2.1.
 
-After acceptance, `npm run dev` starts the regular configured app. Public site http://localhost:3000; admin login /admin/login; admin dashboard /admin/dashboard; user login /user/login; user registration /user/register; user dashboard /user/dashboard; API health /api/health (version 0.3.5). Other visitor routes remain /about, /projects, /blog, /skills, /experiences and /contact.
+After acceptance, `npm run dev` starts the regular configured app. Public site http://localhost:3000; admin login /admin/login; admin dashboard /admin/dashboard; user login /user/login; user registration /user/register; user dashboard /user/dashboard; API health /api/health (version 0.3.6). Other visitor routes remain /about, /projects, /blog, /skills, /experiences and /contact.
+The web app proxies `/api/*` through an internal route handler. By default it targets `API_ORIGIN` (or `http://127.0.0.1:4000`) and automatically retries `http://127.0.0.1:4100` for local development fallback.
 
 ## CMS integrity and media policy
 

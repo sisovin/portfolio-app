@@ -55,7 +55,7 @@ export class Service implements OnModuleDestroy {
 @Controller()
 export class Api {
  constructor(private readonly s:Service){}
- @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:'0.3.5'};}
+ @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:'0.3.6'};}
  @Get('public/portfolio') portfolio(){return {profile:this.s.profile(),items:this.s.items(),home:getHome(this.s.db)};}
  @Get('public/items/:type/:slug') detail(@Param('type') type:string,@Param('slug') slug:string){if(!isType(type))return fail(404,'Not found');const row=this.s.db.prepare('SELECT * FROM items WHERE type=? AND slug=? AND published=1').get(type,slug);if(!row)return fail(404,'Not found');return formatItem(row);}
  @Post('public/contact') contact(@Body() raw:unknown){const b=obj(raw);this.s.db.prepare('INSERT INTO messages(name,email,subject,message) VALUES(?,?,?,?)').run(str(b.name,120,2),email(b.email),str(b.subject,200,2),str(b.message,4000,10));return {ok:true};}
@@ -64,8 +64,14 @@ export class Api {
   const b=obj(raw),e=email(b.email),p=loginPassword(b.password),now=Date.now();
   const u=this.s.db.prepare('SELECT id,name,email,role,password,account_status,failed_login_count,locked_until FROM users WHERE email=?').get(e) as unknown as (User&{password:string;account_status:string;failed_login_count:number;locked_until:number|null})|undefined;
   const reject=()=>fail(401,'Invalid credentials or incorrect login portal.');
-  if(!u||u.role!==role||u.account_status!=='active'||(u.locked_until!==null&&u.locked_until>now))return reject();
-  if(!await verifyPasswordAsync(p,u.password)){
+  if(!u||u.role!==role||(u.locked_until!==null&&u.locked_until>now))return reject();
+  const passwordOk=await verifyPasswordAsync(p,u.password);
+  if(role==='user'&&u.account_status==='pending_verification'){
+    if(passwordOk)return fail(401,'Please verify your email before signing in. Check your inbox or request a new verification email.');
+    return reject();
+  }
+  if(u.account_status!=='active')return reject();
+  if(!passwordOk){
     this.s.db.prepare("UPDATE users SET failed_login_count=failed_login_count+1,locked_until=CASE WHEN failed_login_count+1>=8 THEN ? ELSE locked_until END WHERE id=? AND password=? AND account_status='active' AND (locked_until IS NULL OR locked_until<=?)")
       .run(now+15*60*1000,u.id,u.password,now);
     recordAuthEvent(this.s.db,req,'password.login_failed',u.id);
