@@ -33,7 +33,7 @@ if (!$runtime) {
 }
 $node = $runtime.Executable
 Write-Host "Using Node.js $($runtime.ReportedVersion) at $node"
-$vars=@('PATH','PORT','HOST','APP_ORIGIN','DATABASE_PATH','ADMIN_EMAIL','ADMIN_PASSWORD','AUTH_AUDIT_SALT','COOKIE_SECURE','API_ORIGIN','SMOKE_BASE','SMOKE_ALLOW_WRITE','ACCEPTANCE_EVIDENCE','DOTENV_CONFIG_PATH','RESEND_API_KEY','EMAIL_FROM')
+$vars=@('PATH','PORT','HOST','APP_ORIGIN','DATABASE_PATH','ADMIN_EMAIL','ADMIN_PASSWORD','AUTH_AUDIT_SALT','COOKIE_SECURE','API_ORIGIN','SMOKE_BASE','SMOKE_ORIGIN','SMOKE_ALLOW_WRITE','ACCEPTANCE_EVIDENCE','DOTENV_CONFIG_PATH','RESEND_API_KEY','EMAIL_FROM')
 $old=@{}; foreach($key in $vars){$old[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
 $api=$null;$web=$null;$tmp=Join-Path ([IO.Path]::GetTempPath()) ('portfolio-accept-'+[guid]::NewGuid().ToString('N'))
 $logs=Join-Path (Get-Location).Path ('evidence/live-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
@@ -60,7 +60,7 @@ try {
   New-Item -ItemType File -Path $env:DOTENV_CONFIG_PATH | Out-Null
   Remove-Item Env:RESEND_API_KEY,Env:EMAIL_FROM -ErrorAction SilentlyContinue
   $env:AUTH_AUDIT_SALT=[guid]::NewGuid().ToString('N')
-  $env:PORT='4100';$env:HOST='127.0.0.1';$env:APP_ORIGIN='http://127.0.0.1:3100';$env:API_ORIGIN='http://127.0.0.1:4100';$env:COOKIE_SECURE='false';$env:DATABASE_PATH=Join-Path $tmp 'acceptance.sqlite';$env:ADMIN_EMAIL='acceptance@example.invalid';$env:ADMIN_PASSWORD='Local-'+[guid]::NewGuid().ToString('N');$env:SMOKE_BASE=$env:APP_ORIGIN;$env:SMOKE_ALLOW_WRITE='yes';$env:ACCEPTANCE_EVIDENCE=$logs
+  $env:PORT='4100';$env:HOST='127.0.0.1';$env:APP_ORIGIN='http://127.0.0.1:3100';$env:API_ORIGIN='http://127.0.0.1:4100';$env:COOKIE_SECURE='false';$env:DATABASE_PATH=Join-Path $tmp 'acceptance.sqlite';$env:ADMIN_EMAIL='acceptance@example.invalid';$env:ADMIN_PASSWORD='Local-'+[guid]::NewGuid().ToString('N');$env:SMOKE_BASE=$env:APP_ORIGIN;$env:SMOKE_ORIGIN=$env:APP_ORIGIN;$env:SMOKE_ALLOW_WRITE='yes';$env:ACCEPTANCE_EVIDENCE=$logs
   foreach($port in 4100,3100){if(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue){throw "Port $port already in use. Stop that service before running acceptance."}}
   $releaseVersion=(Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
   Run-Checked { node scripts/check-version.mjs }
