@@ -35,9 +35,15 @@ try{
  assert.equal((await publicProject.json()).title,'CMS acceptance project revised');
  const publicBlog=await fetch(base+'/api/public/items/blog/'+article.slug);assert.equal(publicBlog.status,200);
  assert.equal((await publicBlog.json()).title,'CMS acceptance article');
- const portfolio=await fetch(base+'/api/public/portfolio');assert.equal(portfolio.status,200);
- const data=await portfolio.json();assert.equal(data.home.ctaTitle,'CMS persistence CTA');
- assert.deepEqual(data.home.featuredIds,[project.id]);
+ const browserProject=projects.find(x=>x.type==='projects'&&x.slug.startsWith('browser-')&&x.published);
+  assert.ok(browserProject,'published browser acceptance project did not survive database restore');
+  const portfolio=await fetch(base+'/api/public/portfolio');assert.equal(portfolio.status,200);
+  const data=await portfolio.json();
+  // The live browser suite deliberately updates the homepage after the CMS smoke fixture.
+  // Verify the final UI-authored state rather than the earlier smoke-test seed values.
+  assert.equal(data.home.ctaTitle,'Browser CTA');
+  assert.ok(data.home.featuredIds.includes(project.id),'CMS smoke featured project was lost after browser testing');
+  assert.ok(data.home.featuredIds.includes(browserProject.id),'browser-created featured project was lost after browser testing');
  const events=await admin('/admin/events');
  assert.ok(events.some(x=>x.item_id===project.id&&x.action==='publish'),'publishing event did not survive database restore');
  const library=await admin('/admin/media');

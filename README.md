@@ -1,6 +1,6 @@
-# Personal Portfolio v0.3.5
+# Personal Portfolio v0.3.7
 
-**M3.5 local-first CMS acceptance candidate, stacked on the M3.3 consolidated release.** The portfolio uses Next.js, TypeScript, Tailwind CSS, NestJS and SQLite. See [M3.5 validation](M3.5-VALIDATION.md) for CMS, media, publishing, recovery and local acceptance scope; [M3.3 validation](M3.3-VALIDATION.md) remains the historical consolidation record.
+**M3.7 local-first full-application integration acceptance candidate.** The portfolio uses Next.js, TypeScript, Tailwind CSS, NestJS and SQLite. See [M3.7 validation](M3.7-VALIDATION.md) for the cross-module integration scope and Windows local acceptance procedure. Earlier milestone records remain available in the repository.
 
 ## Setup on Windows 11
 

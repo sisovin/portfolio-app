@@ -85,7 +85,7 @@ try {
     throw "Health endpoint did not return version $releaseVersion. $lastResult. Inspect $logs."
   }
   $api=Start-Api 'initial';$web=Start-Process -WindowStyle Hidden -FilePath $node -ArgumentList @('"'+$next+'"','start','-H','127.0.0.1','-p','3100') -WorkingDirectory (Join-Path $root 'apps/web') -PassThru -RedirectStandardOutput (Join-Path $logs 'web.out.log') -RedirectStandardError (Join-Path $logs 'web.err.log')
-  Wait-Health;Run-Checked { node scripts/smoke.mjs }
+  Wait-Health;Run-Checked { node scripts/smoke.mjs };Run-Checked { npm run acceptance:integration }
   if(!$SkipBrowser){
     # Give the browser suite its own process-local rate-limit window.
     Stop-Process -Id $api.Id -ErrorAction Stop;Wait-Process -Id $api.Id -ErrorAction SilentlyContinue

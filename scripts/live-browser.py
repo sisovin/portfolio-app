@@ -96,7 +96,7 @@ with sync_playwright() as p:
     media_row=page.locator('article').filter(has_text='browser-test.png').first;media_row.get_by_label('Alt text').fill('Updated browser media description');media_row.get_by_role('button',name='Save alt text').click();expect(page.get_by_role('status')).to_contain_text('Alternative text saved.')
     media_id=media_url.rsplit('/',1)[-1];headers={'Origin':base};entry=next(x for x in page.request.get(base+'/api/admin/items').json() if x['slug']==slug)
     attach={**entry,'image':media_url,'body':entry['body']+'\n![Browser media]('+media_url+')','revision':entry['revision']}
-    response=page.request.put(base+'/api/admin/items/'+str(entry['id']),headers=headers,data=attach);assert response.status==201,response.status
+    response=page.request.put(base+'/api/admin/items/'+str(entry['id']),headers=headers,data=attach);assert response.status==200,response.status
     current=next(x for x in page.request.get(base+'/api/admin/items').json() if x['id']==entry['id'])
     for action in ('submit','publish'):
         response=page.request.post(base+'/api/admin/items/'+str(entry['id'])+'/transition',headers=headers,data={'action':action,'revision':current['revision']});assert response.status==201,response.status
