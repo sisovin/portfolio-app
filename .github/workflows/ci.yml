@@ -20,6 +20,10 @@ jobs:
       - run: npm ci
       - run: node scripts/check-version.mjs
       - run: node scripts/check-deployment-config.mjs
+      - run: node --check scripts/smoke.mjs
+      - run: node --check scripts/verify-restart.mjs
+      - run: node scripts/check-rich-text.cjs
+      - run: node scripts/check-image-security.cjs
       - run: npm run typecheck
       - run: node --check scripts/reset-admin-password.cjs
       - run: node --check scripts/smoke.mjs
@@ -53,7 +57,7 @@ jobs:
             if curl --fail --silent http://127.0.0.1:18080/api/health >/tmp/portfolio-health.json; then break; fi
             sleep 2
           done
-          node -e "const h=require('/tmp/portfolio-health.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
+          node -e "const h=require('/tmp/portfolio-health.json'); const v=require('./apps/api/package.json').version; if(h.status!=='ok'||h.version!==v||v!=='0.3.5') process.exit(1)"
           echo 'PASS: production health endpoint'
           login_payload="$(node -e 'process.stdout.write(JSON.stringify({email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD}))')"
           curl --fail --silent --show-error -D /tmp/portfolio-login.headers -o /tmp/portfolio-login.json -H 'Origin: https://portfolio.example.invalid' -H 'Content-Type: application/json' --data "$login_payload" http://127.0.0.1:18080/api/auth/login/admin
@@ -74,7 +78,7 @@ jobs:
             if curl --fail --silent http://127.0.0.1:18080/api/health >/tmp/portfolio-health-restart.json; then break; fi
             sleep 2
           done
-          node -e "const h=require('/tmp/portfolio-health-restart.json'); if(h.status!=='ok'||h.version!=='0.3.3') process.exit(1)"
+          node -e "const h=require('/tmp/portfolio-health-restart.json'); const v=require('./apps/api/package.json').version; if(h.status!=='ok'||h.version!==v||v!=='0.3.5') process.exit(1)"
           curl --fail --silent --show-error -H "Cookie: $session_cookie" http://127.0.0.1:18080/api/auth/me >/tmp/portfolio-session-restart.json
           node -e "const x=require('/tmp/portfolio-session-restart.json'); if(x.user?.role!=='admin') process.exit(1)"
           echo 'PASS: authenticated session survived container restart'
