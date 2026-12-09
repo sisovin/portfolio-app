@@ -10,7 +10,7 @@ const origin=process.env.SMOKE_ORIGIN||base;
 if(!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base))throw Error('Smoke test is restricted to a local HTTP server.');
 if(process.env.SMOKE_ALLOW_WRITE!=='yes')throw Error('Set SMOKE_ALLOW_WRITE=yes only for a disposable test database.');
 if(!process.env.ADMIN_EMAIL||!process.env.ADMIN_PASSWORD||!process.env.DATABASE_PATH)throw Error('Supply disposable database and test admin credentials.');
-const suffix=Date.now(),projectSlug='cms-smoke-'+suffix,blogSlug='cms-blog-smoke-'+suffix;
+const suffix=Date.now(),projectSlug='cms-smoke-'+suffix,blogSlug='cms-blog-smoke-'+suffix,unpublishSlug='cms-blog-unpublish-'+suffix;
 const userEmail='cms-smoke-user-'+suffix+'@example.invalid',userPassword='Unique-CMS-Smoke-Password-123';
 const db=new DatabaseSync(process.env.DATABASE_PATH);
 let admin='',user='',projectId,media;
@@ -88,10 +88,13 @@ try{
  const article=(await req('/admin/items',{method:'POST',body:blog,session:admin,expected:201})).data;
  await transition(article.id,'submit');await transition(article.id,'publish');
  assert.equal((await req('/public/items/blog/'+blogSlug)).data.title,blog.title);
- await transition(article.id,'unpublish');
- await req('/public/items/blog/'+blogSlug,{expected:404});
- await req('/admin/items/'+article.id,{method:'DELETE',body:{revision:await revision(article.id)},session:admin});
- assert.ok(!(await adminItems()).some(x=>x.id===article.id));
+ const unpublishBlog={...blog,slug:unpublishSlug,title:'Unpublish and delete article',sortOrder:9995};
+ const removableArticle=(await req('/admin/items',{method:'POST',body:unpublishBlog,session:admin,expected:201})).data;
+ await transition(removableArticle.id,'submit');await transition(removableArticle.id,'publish');
+ await transition(removableArticle.id,'unpublish');
+ await req('/public/items/blog/'+unpublishSlug,{expected:404});
+ await req('/admin/items/'+removableArticle.id,{method:'DELETE',body:{revision:await revision(removableArticle.id)},session:admin});
+ assert.ok(!(await adminItems()).some(x=>x.id===removableArticle.id));
 
  // Draft deletion and revision protection.
  const disposable={...project,slug:projectSlug+'-delete',title:'Disposable draft',image:'',body:'Delete test',sortOrder:9996};
