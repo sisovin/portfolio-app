@@ -102,6 +102,7 @@ with sync_playwright() as p:
         response=page.request.post(base+'/api/admin/items/'+str(entry['id'])+'/transition',headers=headers,data={'action':action,'revision':current['revision']});assert response.status==201,response.status
         current=next(x for x in page.request.get(base+'/api/admin/items').json() if x['id']==entry['id'])
     assert page.request.get(base+media_url).status==200
+    anon=browser.new_context();assert anon.request.get(base+media_url).status==200;anon.close()
     assert page.request.delete(base+'/api/admin/media/'+media_id,headers=headers).status==409
     checks.append('media upload, alt-text edit, administrator preview and anonymous denial')
     page.get_by_role('button',name='Homepage',exact=True).click();page.get_by_label('Call to action title').fill('Browser CTA');page.locator('label').filter(has_text=title).locator('input[type=checkbox]').check();page.get_by_role('button',name='Save homepage').click();expect(page.get_by_role('status')).to_contain_text('Homepage updated.');public_home=page.request.get(base+'/api/public/portfolio').json()['home'];assert public_home['ctaTitle']=='Browser CTA';assert entry['id'] in public_home['featuredIds'];checks.append('homepage configuration, featured project and public persistence')
