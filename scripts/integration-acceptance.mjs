@@ -92,7 +92,7 @@ try{
  await request('/me/bookmarks',{session:adminCookie,expected:403});
  await request('/me/bookmarks/'+project.id,{method:'POST',session:userCookie,expected:201});
  assert.ok((await request('/me/bookmarks',{session:userCookie})).data.some(x=>x.id===project.id));
- await request('/me/bookmarks/'+project.id,{method:'DELETE',session:userCookie,expected:201});
+ await request('/me/bookmarks/'+project.id,{method:'DELETE',session:userCookie,expected:200});
  assert.ok(!(await request('/me/bookmarks',{session:userCookie})).data.some(x=>x.id===project.id));
  checks.push('user/admin portal separation, authorization boundaries and bookmark-to-project lifecycle');
 
