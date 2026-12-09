@@ -62,7 +62,7 @@ jobs:
           echo 'PASS: admin role verified in login response'
           node -e "const h=require('node:fs').readFileSync('/tmp/portfolio-login.headers','utf8').toLowerCase(); const f={cookie:h.includes('set-cookie: portfolio_session='),httpOnly:h.includes('httponly'),secure:h.includes('; secure'),sameSite:h.includes('samesite=lax'),path:h.includes('path=/')}; console.log('Cookie flags: '+JSON.stringify(f)); if(Object.values(f).some(v=>!v)) process.exit(1)"
           echo 'PASS: Secure, HttpOnly, SameSite=Lax and Path cookie flags'
-          session_cookie="$(grep -i '^set-cookie: portfolio_session=' /tmp/portfolio-login.headers | head -n1 | sed 's/^[^:]*: *//' | cut -d';' -f1 | tr -d '\\r')"
+          session_cookie="$(grep -i '^set-cookie: portfolio_session=' /tmp/portfolio-login.headers | head -n1 | sed 's/^[^:]*: *//' | cut -d';' -f1 | tr -d '\r')"
           echo "Session cookie extracted (${#session_cookie} characters)"
           test -n "$session_cookie"
           curl --fail --silent --show-error -H "Cookie: $session_cookie" http://127.0.0.1:18080/api/auth/me >/tmp/portfolio-session.json
