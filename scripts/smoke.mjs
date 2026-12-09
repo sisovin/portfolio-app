@@ -6,7 +6,7 @@ import {Algorithm,Version,hash} from '@node-rs/argon2';
 import sharp from 'sharp';
 
 const base=process.env.SMOKE_BASE||'http://localhost:3000';
-const origin=process.env.SMOKE_ORIGIN||base;
+const trustedOrigin=process.env.SMOKE_ORIGIN||base;
 if(!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base))throw Error('Smoke test is restricted to a local HTTP server.');
 if(process.env.SMOKE_ALLOW_WRITE!=='yes')throw Error('Set SMOKE_ALLOW_WRITE=yes only for a disposable test database.');
 if(!process.env.ADMIN_EMAIL||!process.env.ADMIN_PASSWORD||!process.env.DATABASE_PATH)throw Error('Supply disposable database and test admin credentials.');
@@ -14,8 +14,8 @@ const suffix=Date.now(),projectSlug='cms-smoke-'+suffix,blogSlug='cms-blog-smoke
 const userEmail='cms-smoke-user-'+suffix+'@example.invalid',userPassword='Unique-CMS-Smoke-Password-123';
 const db=new DatabaseSync(process.env.DATABASE_PATH);
 let admin='',user='',projectId,media;
-async function req(path,{method='GET',body,session='',expected=200,origin=origin}={}){
- const res=await fetch(base+'/api'+path,{method,headers:{'Content-Type':'application/json',Origin:origin,...(session?{Cookie:session}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+async function req(path,{method='GET',body,session='',expected=200,origin:requestOrigin=trustedOrigin}={}){
+ const res=await fetch(base+'/api'+path,{method,headers:{'Content-Type':'application/json',Origin:requestOrigin,...(session?{Cookie:session}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
  const data=await res.json().catch(()=>({message:'Expected JSON response'}));
  assert.equal(res.status,expected,`${method} ${path}: ${JSON.stringify(data)}`);
  return {data,cookie:res.headers.get('set-cookie')?.split(';')[0]||'',headers:res.headers};
