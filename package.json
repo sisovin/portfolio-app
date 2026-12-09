@@ -1,6 +1,6 @@
 {
   "name": "personal-portfolio-platform",
-  "version": "0.3.5",
+  "version": "0.3.7",
   "private": true,
   "workspaces": [
     "apps/*"
@@ -14,7 +14,8 @@
     "start": "concurrently -k -n API,WEB \"npm run start -w @portfolio/api\" \"npm run start -w @portfolio/web\"",
     "test": "npm run test -w @portfolio/api",
     "typecheck": "npm run typecheck -w @portfolio/api && npm run typecheck -w @portfolio/web",
-    "admin:reset": "npm run build -w @portfolio/api && node scripts/reset-admin-password.cjs"
+    "admin:reset": "npm run build -w @portfolio/api && node scripts/reset-admin-password.cjs",
+    "acceptance:integration": "node scripts/integration-acceptance.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
