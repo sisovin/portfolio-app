@@ -60,7 +60,7 @@ try {
   New-Item -ItemType File -Path $env:DOTENV_CONFIG_PATH | Out-Null
   Remove-Item Env:RESEND_API_KEY,Env:EMAIL_FROM -ErrorAction SilentlyContinue
   $env:AUTH_AUDIT_SALT=[guid]::NewGuid().ToString('N')
-  $env:PORT='4100';$env:HOST='127.0.0.1';$env:APP_ORIGIN='http://127.0.0.1:3100';$env:API_ORIGIN='http://127.0.0.1:4100';$env:COOKIE_SECURE='false';$env:DATABASE_PATH=Join-Path $tmp 'acceptance.sqlite';$env:ADMIN_EMAIL='acceptance@example.invalid';$env:ADMIN_PASSWORD='Local-'+[guid]::NewGuid().ToString('N');$env:SMOKE_BASE=$env:APP_ORIGIN;$env:SMOKE_ALLOW_WRITE='yes';$env:ACCEPTANCE_EVIDENCE=$logs
+  $env:PORT='4100';$env:HOST='127.0.0.1';$env:APP_ORIGIN='http://127.0.0.1:3100';$env:API_ORIGIN='http://127.0.0.1:4100';$env:COOKIE_SECURE='false';$env:DATABASE_PATH=Join-Path $tmp 'acceptance.sqlite';$env:ADMIN_EMAIL='acceptance@example.invalid';$env:ADMIN_PASSWORD='Local-'+[guid]::NewGuid().ToString('N');$env:SMOKE_BASE=$env:APP_ORIGIN;$env:SMOKE_ORIGIN=$env:APP_ORIGIN;$env:SMOKE_ALLOW_WRITE='yes';$env:ACCEPTANCE_EVIDENCE=$logs
   foreach($port in 4100,3100){if(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue){throw "Port $port already in use. Stop that service before running acceptance."}}
   $releaseVersion=(Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
   Run-Checked { node scripts/check-version.mjs }
