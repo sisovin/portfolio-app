@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { HttpException } from '@nestjs/common';
-export const IMAGE_MAX=2*1024*1024;
+export const IMAGE_MAX=10*1024*1024;
 const MAX_PIXELS=16_000_000;
 let active=0;
 // Bound concurrent native decoding and input/output sizes. Strip metadata by re-encoding.
@@ -21,5 +21,5 @@ export async function normalizeImage(input:Buffer){
   const data=await (format==='png'?rotated.png():format==='jpeg'?rotated.jpeg({quality:90}):rotated.webp({quality:90})).toBuffer();
   if(data.length>IMAGE_MAX)throw Error('Normalized image too large');
   return {data,mime:'image/'+format};
- }catch{throw new HttpException('Invalid, unsupported, animated or oversized image. Use a valid PNG, JPEG or WebP (maximum 16 megapixels, 2 MiB).',400)}finally{active--}
+ }catch{throw new HttpException('Invalid, unsupported, animated or oversized image. Use a valid PNG, JPEG or WebP (maximum 16 megapixels, 10 MiB).',400)}finally{active--}
 }

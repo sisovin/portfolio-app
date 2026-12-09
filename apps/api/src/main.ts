@@ -8,7 +8,7 @@ import { openStore, formatItem } from './store';
 import { hashPasswordAsync, verifyPasswordAsync, needsPasswordRehash, newToken, tokenHash, validEmail, validPassword, isType, safeUrl, slugify, canAccess, validLoginPassword, secureCookieFor } from './security';
 import { profileSeed } from './seed';
 import { transaction,getHome,validateHome,parseImage,mediaList,mediaInUse,imageAllowed,MEDIA_PATH,mediaIsPublic,pruneFeatured } from './cms';
-import { normalizeImage } from './image-security';
+import { normalizeImage, IMAGE_MAX } from './image-security';
 import { AuthController } from './auth-controller';
 const origin=process.env.APP_ORIGIN||'http://localhost:3000';
 const secure=secureCookieFor(origin,process.env.COOKIE_SECURE);
@@ -55,7 +55,7 @@ export class Service implements OnModuleDestroy {
 @Controller()
 export class Api {
  constructor(private readonly s:Service){}
- @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:'0.3.1'};}
+ @Get('health') health(){this.s.db.prepare('SELECT 1').get();return {status:'ok',version:'0.3.5'};}
  @Get('public/portfolio') portfolio(){return {profile:this.s.profile(),items:this.s.items(),home:getHome(this.s.db)};}
  @Get('public/items/:type/:slug') detail(@Param('type') type:string,@Param('slug') slug:string){if(!isType(type))return fail(404,'Not found');const row=this.s.db.prepare('SELECT * FROM items WHERE type=? AND slug=? AND published=1').get(type,slug);if(!row)return fail(404,'Not found');return formatItem(row);}
  @Post('public/contact') contact(@Body() raw:unknown){const b=obj(raw);this.s.db.prepare('INSERT INTO messages(name,email,subject,message) VALUES(?,?,?,?)').run(str(b.name,120,2),email(b.email),str(b.subject,200,2),str(b.message,4000,10));return {ok:true};}
@@ -126,7 +126,8 @@ export class Api {
 @Module({controllers:[Api,AuthController],providers:[Service,{provide:'PORTFOLIO_SERVICE',useExisting:Service}]}) class AppModule{}
 async function bootstrap(){const app=await NestFactory.create<NestExpressApplication>(AppModule,{bodyParser:false});app.setGlobalPrefix('api');app.enableShutdownHooks();
  const buckets=new Map<string,{count:number;until:number}>();
+ const maxJsonBodyBytes=Math.ceil(IMAGE_MAX/3)*4+512*1024;
  app.use((req:Request,res:Response,next:NextFunction)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-store');if(!['GET','HEAD','OPTIONS'].includes(req.method)){if(req.headers.origin!==origin)return res.status(403).json({message:'Request origin is not allowed.'});if(req.path.startsWith('/api/auth/')||req.path==='/api/public/contact'||req.path==='/api/me/password'){const now=Date.now();for(const [k,v] of buckets)if(v.until<=now)buckets.delete(k);const key=(req.ip||'local')+':'+(req.path.includes('contact')?'contact':'auth');const v=buckets.get(key)||{count:0,until:now+60000};if(++v.count>12)return res.status(429).json({message:'Too many attempts. Try again in a minute.'});buckets.set(key,v);}}next();});
- app.useBodyParser('json',{limit:'3mb'});
+ app.useBodyParser('json',{limit:maxJsonBodyBytes});
  await app.listen(Number(process.env.PORT||4000),process.env.HOST||'127.0.0.1');}
 if(require.main===module)bootstrap().catch(e=>{console.error(e);process.exit(1);});
